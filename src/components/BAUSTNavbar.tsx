@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
-  Plus,
   Code2,
   ChevronDown,
   LogIn,
@@ -20,7 +19,6 @@ interface BAUSTNavbarProps {
   currentUser: UserProfile | null;
   onLogout: () => void;
   onOpenAuthModal: (mode: 'login' | 'register') => void;
-  onOpenSubmitModal: () => void;
   onOpenProfileModal: () => void;
   notifications: ComplaintNotification[];
   onMarkNotificationRead: (id: string) => void;
@@ -31,7 +29,6 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
   currentUser,
   onLogout,
   onOpenAuthModal,
-  onOpenSubmitModal,
   onOpenProfileModal,
   notifications,
   onMarkNotificationRead,
@@ -172,7 +169,7 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
               </Link>
             )}
 
-            {currentUser && (
+            {currentUser?.role === 'super_admin' && (
               <Link
                 to="/architecture"
                 className={`py-1.5 border-b-2 transition-colors flex items-center gap-1 ${
@@ -201,18 +198,6 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
                 {currentLanguage === 'en' ? 'বাংলা' : 'English'}
               </span>
             </button>
-
-            {/* Desktop Submit CTA */}
-            {currentUser && (
-              <button
-                type="button"
-                onClick={onOpenSubmitModal}
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{t('nav.submit_grievance')}</span>
-              </button>
-            )}
 
             {/* Notifications Bell */}
             {currentUser && (
@@ -587,7 +572,7 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
               </Link>
             )}
 
-            {currentUser && (
+            {currentUser?.role === 'super_admin' && (
               <Link
                 to="/architecture"
                 onClick={closeMobileMenu}
@@ -605,20 +590,6 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
 
           {/* Mobile Actions */}
           <div className="pt-2 border-t border-slate-800 flex flex-col gap-2">
-            {currentUser && (
-              <button
-                type="button"
-                onClick={() => {
-                  closeMobileMenu();
-                  onOpenSubmitModal();
-                }}
-                className="w-full py-2.5 px-3 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold rounded-lg flex items-center justify-center gap-2"
-              >
-                <Plus className="w-4 h-4" />
-                <span>{t('nav.submit_grievance')}</span>
-              </button>
-            )}
-
             <div className="flex items-center gap-2">
               <button
                 type="button"

@@ -335,14 +335,6 @@ export default function App() {
             setAuthModalMode(mode);
             setAuthModalOpen(true);
           }}
-          onOpenSubmitModal={() => {
-            if (!currentUser) {
-              setAuthModalMode('login');
-              setAuthModalOpen(true);
-            } else {
-              setSubmitModalOpen(true);
-            }
-          }}
           onOpenProfileModal={() => setProfileModalOpen(true)}
           notifications={notifications}
           onMarkNotificationRead={handleMarkNotificationRead}
@@ -493,7 +485,18 @@ export default function App() {
                 }
               />
 
-              <Route path="/architecture" element={<BAUSTArchitectureViewer />} />
+              <Route
+                path="/architecture"
+                element={
+                  <ProtectedRoute
+                    user={currentUser}
+                    loading={loading}
+                    allowedRoles={['super_admin']}
+                  >
+                    <BAUSTArchitectureViewer />
+                  </ProtectedRoute>
+                }
+              />
             </Route>
 
             {/* Fallback catches deep-links/unknown routes cleanly */}
