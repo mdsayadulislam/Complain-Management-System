@@ -1,6 +1,6 @@
 {
-  "name": "University Complaint Management System",
-  "description": "Comprehensive university grievance and incident management system with 5-tier role-based access control, anonymous reporting, emergency SOS triage, real-time messaging, and audit logging.",
+  "name": "Complaint Management System",
+  "description": "Comprehensive Complaint Management System with 5-tier role-based access control, anonymous reporting, emergency SOS triage, real-time messaging, and audit logging.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

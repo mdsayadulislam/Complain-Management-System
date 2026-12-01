@@ -79,7 +79,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`BAUST Student Grievance System running on http://0.0.0.0:${PORT}`);
+    console.log(`Complaint Management System running on http://0.0.0.0:${PORT}`);
   });
 }
 

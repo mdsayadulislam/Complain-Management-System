@@ -1,5 +1,5 @@
 -- ============================================================================
--- BAUST STUDENT COMPLAINT & GRIEVANCE MANAGEMENT SYSTEM
+-- COMPLAINT MANAGEMENT SYSTEM
 -- SUPABASE PRODUCTION MIGRATION & SECURITY HARDENING (fixes.sql)
 -- Covers:
 --   BUG 1: Authentic Profile Provisioning & Session RLS

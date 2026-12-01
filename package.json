@@ -1,5 +1,6 @@
 {
-  "name": "react-example",
+  "name": "complaint-management-system",
+  "description": "Complaint Management System for Bangladesh Army University of Science and Technology (BAUST).",
   "private": true,
   "version": "0.0.0",
   "type": "module",

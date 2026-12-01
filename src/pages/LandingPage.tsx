@@ -114,10 +114,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAnonymousSuccess }) 
             {/* Main Institutional Title & Bengali Subtitle */}
             <div className="space-y-3">
               <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white leading-[1.12] drop-shadow-xs">
-                BAUST Complaint &amp; Grievance Management System
+                Complaint Management System
               </h1>
               <p className="text-lg sm:text-xl font-semibold text-emerald-300 tracking-wide">
-                বাউস্ট অভিযোগ ও প্রতিকার ব্যবস্থাপনা সিস্টেম
+                কমপ্লেইন ম্যানেজমেন্ট সিস্টেম
               </p>
               <p className="text-sm sm:text-base text-slate-200/95 leading-relaxed max-w-2xl">
                 Official transparent grievance resolution portal for students, faculty, and administration with isolated department routing, real-time SLA tracking, and protected anonymous reporting.

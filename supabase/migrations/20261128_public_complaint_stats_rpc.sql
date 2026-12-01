@@ -1,7 +1,7 @@
 -- ============================================================================
 -- Migration: 20261128_public_complaint_stats_rpc.sql
 -- Purpose:   Provide a privacy-safe, read-only aggregate statistics RPC
---            public.get_public_complaint_stats() for the BAUST Complaint
+--            public.get_public_complaint_stats() for the Complaint
 --            Management System landing page and main dashboards.
 --
 -- Privacy Guarantee:

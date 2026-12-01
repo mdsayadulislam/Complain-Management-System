@@ -1,6 +1,6 @@
 -- ============================================================================
 -- BANGLADESH ARMY UNIVERSITY OF SCIENCE AND TECHNOLOGY (BAUST)
--- OFFICIAL STUDENT COMPLAINT & GRIEVANCE MANAGEMENT SYSTEM
+-- COMPLAINT MANAGEMENT SYSTEM
 -- COMPLETE SUPABASE POSTGRESQL PRODUCTION SCHEMA (IDEMPOTENT & RLS HARDENED)
 -- ============================================================================
 
