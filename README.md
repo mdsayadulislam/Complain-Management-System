@@ -1,4 +1,4 @@
-# BAUST Student Complaint Management System
+# Complaint Management System
 
 Official Complaint & Grievance Management System built for **Bangladesh Army University of Science and Technology (BAUST)** with Supabase Authentication, PostgreSQL Row Level Security (RLS), Realtime Updates, and Storage.
 
