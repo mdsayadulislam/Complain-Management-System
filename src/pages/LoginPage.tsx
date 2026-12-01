@@ -39,6 +39,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ departments, onAuthSuccess
         </div>
 
         <div className="text-center space-y-1.5">
+          <img
+            src="/baust-logo.png"
+            alt="BAUST Logo"
+            className="h-12 w-auto object-contain mx-auto mb-1"
+          />
           <div className="inline-flex items-center gap-1.5 text-emerald-800 text-[11px] font-semibold uppercase tracking-wider">
             <ShieldCheck className="w-3.5 h-3.5" />
             <span>{t('auth.session_required')}</span>

@@ -181,24 +181,31 @@ export const BAUSTDepartmentTriage: React.FC<BAUSTDepartmentTriageProps> = ({
     <div className="max-w-7xl mx-auto space-y-6">
       {/* Triage Department Header Banner */}
       <div className="scroll-mt-24 bg-white border border-slate-200 rounded-xl p-4 sm:p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900">
-              Department Triage & Resolution Console
-            </h1>
-            <span className="text-xs uppercase font-mono px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold border border-emerald-300">
-              {isSuperAdmin
-                ? 'SUPER ADMIN'
-                : `${currentUser.department_code || 'OFFICE'} TEACHER / ADMIN`}
-            </span>
+        <div className="flex items-start sm:items-center gap-3.5">
+          <img
+            src="/baust-logo.png"
+            alt="BAUST Logo"
+            className="h-10 sm:h-11 w-auto object-contain shrink-0"
+          />
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900">
+                Department Triage & Resolution Console
+              </h1>
+              <span className="text-xs uppercase font-mono px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold border border-emerald-300">
+                {isSuperAdmin
+                  ? 'SUPER ADMIN'
+                  : `${currentUser.department_code || 'OFFICE'} TEACHER / ADMIN`}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-1">
+              Logged in teacher / authority: <strong className="text-slate-800">{currentUser.full_name}</strong>{' '}
+              · <span className="font-mono">{currentUser.student_or_emp_id}</span> · Department:{' '}
+              <strong className="text-emerald-800">
+                {currentUser.department_name || 'Central Institutional Oversight (All 14 Wings)'}
+              </strong>
+            </p>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Logged in teacher / authority: <strong className="text-slate-800">{currentUser.full_name}</strong>{' '}
-            · <span className="font-mono">{currentUser.student_or_emp_id}</span> · Department:{' '}
-            <strong className="text-emerald-800">
-              {currentUser.department_name || 'Central Institutional Oversight (All 14 Wings)'}
-            </strong>
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">

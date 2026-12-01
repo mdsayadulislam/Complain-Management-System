@@ -106,28 +106,35 @@ export const BAUSTStudentPortal: React.FC<BAUSTStudentPortalProps> = ({
     <div className="max-w-7xl mx-auto space-y-6">
       {/* Student Welcome Header */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900">
-              Student Grievance & Tracking Portal
-            </h1>
-            {currentUser.department_code && (
-              <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
-                {currentUser.department_code} Student
-              </span>
-            )}
+        <div className="flex items-start sm:items-center gap-3.5">
+          <img
+            src="/baust-logo.png"
+            alt="BAUST Logo"
+            className="h-10 sm:h-11 w-auto object-contain shrink-0"
+          />
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900">
+                Student Grievance & Tracking Portal
+              </h1>
+              {currentUser.department_code && (
+                <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
+                  {currentUser.department_code} Student
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 mt-1">
+              Complainant: <strong className="text-slate-800">{currentUser.full_name}</strong> ·{' '}
+              <span className="font-mono">{currentUser.student_or_emp_id}</span>
+              {currentUser.department_name ? (
+                <>
+                  {' '}
+                  · <strong className="text-emerald-800">{currentUser.department_name}</strong>
+                </>
+              ) : null}{' '}
+              · All grievances are routed directly to the designated BAUST department head.
+            </p>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Complainant: <strong className="text-slate-800">{currentUser.full_name}</strong> ·{' '}
-            <span className="font-mono">{currentUser.student_or_emp_id}</span>
-            {currentUser.department_name ? (
-              <>
-                {' '}
-                · <strong className="text-emerald-800">{currentUser.department_name}</strong>
-              </>
-            ) : null}{' '}
-            · All grievances are routed directly to the designated BAUST department head.
-          </p>
         </div>
 
         <button

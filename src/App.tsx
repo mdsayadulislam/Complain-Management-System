@@ -785,12 +785,17 @@ function AppShell() {
         {/* Institutional Footer (hidden in mobile responsive mode) */}
         <footer className="hidden md:block bg-slate-900 border-t border-slate-800 text-slate-400 text-xs py-5 mt-auto">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5">
+              <img
+                src="/baust-logo.png"
+                alt="BAUST Logo"
+                className="h-7 w-auto object-contain rounded-md bg-white/95 p-0.5 shrink-0"
+              />
               <span className="font-bold text-white">BAUST</span>
               <span>·</span>
               <span>Bangladesh Army University of Science and Technology</span>
               <span>·</span>
-              <span className="text-slate-500">Office of the Proctor & Student Affairs</span>
+              <span className="text-slate-500">Office of the Proctor &amp; Student Affairs</span>
             </div>
 
             <div className="text-[11px] text-slate-500 font-mono">

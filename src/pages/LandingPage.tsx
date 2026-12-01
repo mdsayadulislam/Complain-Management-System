@@ -13,7 +13,6 @@ import {
   CheckCircle2,
   AlertCircle,
   Loader2,
-  GraduationCap,
 } from 'lucide-react';
 import { UserProfile } from '../types/index.ts';
 import { signInAnonymouslyWithProfile } from '../lib/supabase.ts';
@@ -98,9 +97,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAnonymousSuccess }) 
           <div className="max-w-3xl space-y-6">
             {/* University Emblem & Institutional Badge */}
             <div className="inline-flex items-center gap-3 px-3.5 py-2 rounded-2xl bg-slate-900/70 backdrop-blur-md border border-emerald-500/30 shadow-lg">
-              <div className="w-10 h-10 rounded-xl bg-emerald-700 border border-emerald-400/50 flex items-center justify-center shadow-inner shrink-0">
-                <GraduationCap className="w-5 h-5 text-white" />
-              </div>
+              <img
+                src="/baust-logo.png"
+                alt="BAUST Logo"
+                className="h-11 sm:h-12 w-auto object-contain rounded-lg bg-white/95 p-0.5 shadow-sm shrink-0"
+              />
               <div className="leading-tight">
                 <span className="block text-[11px] font-bold uppercase tracking-[0.16em] text-emerald-300">
                   Bangladesh Army University of Science and Technology

@@ -111,9 +111,11 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
               className="text-left flex items-center gap-2 sm:gap-2.5 focus:outline-none group min-w-0 w-full"
               title={t('nav.brand_title')}
             >
-              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded bg-emerald-700 flex items-center justify-center font-bold text-white tracking-wider text-[10px] sm:text-xs shadow-sm border border-emerald-500 group-hover:bg-emerald-600 transition-colors shrink-0">
-                BAUST
-              </div>
+              <img
+                src="/baust-logo.png"
+                alt="BAUST Logo"
+                className="h-9 sm:h-10 w-auto object-contain rounded-lg bg-white/95 p-0.5 shadow-xs shrink-0"
+              />
               <div className="min-w-0 flex-1 overflow-hidden">
                 <span className="text-xs sm:text-sm font-bold tracking-tight text-white block leading-tight truncate">
                   <span className="sm:hidden">{t('nav.brand_short')}</span>

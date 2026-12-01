@@ -391,6 +391,11 @@ export const BAUSTPublicTracker: React.FC<BAUSTPublicTrackerProps> = ({ currentU
     <div className="max-w-4xl mx-auto space-y-6">
       {/* Header */}
       <div className="text-center max-w-xl mx-auto space-y-2">
+        <img
+          src="/baust-logo.png"
+          alt="BAUST Logo"
+          className="h-12 w-auto object-contain mx-auto"
+        />
         <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
           BAUST Grievance Public Tracking Engine
         </h1>

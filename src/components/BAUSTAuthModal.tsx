@@ -440,10 +440,12 @@ export const BAUSTAuthModal: React.FC<BAUSTAuthModalProps> = ({
           </button>
         )}
 
-        <div className="hidden md:flex items-center gap-2.5">
-          <div className="w-10 h-10 rounded-xl bg-emerald-600 flex items-center justify-center font-bold text-white text-sm shadow-md border border-emerald-400/40 shrink-0">
-            BAUST
-          </div>
+        <div className="hidden md:flex items-center gap-3">
+          <img
+            src="/baust-logo.png"
+            alt="BAUST Logo"
+            className="h-10 sm:h-11 w-auto object-contain rounded-lg bg-white/95 p-0.5 shadow-sm shrink-0"
+          />
           <div className="min-w-0">
             <h2 className="text-lg font-bold tracking-tight text-white leading-tight truncate">
               {t('auth.portal_title')}
@@ -454,7 +456,12 @@ export const BAUSTAuthModal: React.FC<BAUSTAuthModalProps> = ({
           </div>
         </div>
 
-        <div className="md:hidden pr-8">
+        <div className="md:hidden pr-8 flex items-center gap-2.5">
+          <img
+            src="/baust-logo.png"
+            alt="BAUST Logo"
+            className="h-8 w-auto object-contain rounded-md bg-white/95 p-0.5 shadow-xs shrink-0"
+          />
           <h2 className="text-base font-bold tracking-tight text-white leading-tight">
             {t('auth.portal_title_mobile')}
           </h2>
