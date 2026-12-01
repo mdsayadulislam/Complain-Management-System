@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import {
   BAUSTDepartment,
@@ -26,12 +26,34 @@ import { BAUSTDepartmentTriage } from './views/BAUSTDepartmentTriage.tsx';
 import { BAUSTPublicTracker } from './views/BAUSTPublicTracker.tsx';
 import { BAUSTAnalyticsView } from './views/BAUSTAnalytics.tsx';
 import { BAUSTAuditLogsView } from './views/BAUSTAuditLogs.tsx';
-import { BAUSTArchitectureViewer } from './views/BAUSTArchitectureViewer.tsx';
 
 function cleanDepartmentName(name: string): string {
   return name
     .replace(/\s*\(([A-Za-z0-9\s,&_-]+)\)\s*\(\1\)/gi, ' ($1)')
     .replace(/\s*\(([A-Za-z0-9\s]+),\s*\1\)/gi, ' ($1)');
+}
+
+function getReadNotifStorageKey(userId: string): string {
+  return `baust_read_notifs_${userId}`;
+}
+
+function loadReadNotificationIds(userId: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(getReadNotifStorageKey(userId));
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveReadNotificationIds(userId: string, ids: Set<string>): void {
+  try {
+    localStorage.setItem(getReadNotifStorageKey(userId), JSON.stringify([...ids].slice(-200)));
+  } catch {
+    // ignore storage quota errors
+  }
 }
 
 interface HomeDashboardProps {
@@ -80,16 +102,12 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({
   );
 };
 
-const LogoutHandler: React.FC<{ onLogout: () => Promise<void> | void }> = ({ onLogout }) => {
-  useEffect(() => {
-    void onLogout();
-  }, [onLogout]);
-  return <Navigate to="/login" replace />;
-};
-
 export default function App() {
   const [departments, setDepartments] = useState<BAUSTDepartment[]>(BAUST_OFFICIAL_DEPARTMENTS);
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const currentUserRef = useRef<UserProfile | null>(null);
+  currentUserRef.current = currentUser;
+
   const [loading, setLoading] = useState<boolean>(true);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -100,6 +118,7 @@ export default function App() {
   const [profileModalOpen, setProfileModalOpen] = useState<boolean>(false);
 
   const [notifications, setNotifications] = useState<ComplaintNotification[]>([]);
+  const notificationsTableAvailableRef = useRef<boolean>(true);
   const [activeSosComplaint, setActiveSosComplaint] = useState<Complaint | null>(null);
   const [refreshTrigger, setRefreshTrigger] = useState<number>(0);
   const [categoryRefreshKey, setCategoryRefreshKey] = useState<number>(0);
@@ -126,7 +145,7 @@ export default function App() {
     }
   }, []);
 
-  // BUG 1: Real Supabase Auth session bootstrap & state listener (Zero Demo/Mock Bypass)
+  // Real Supabase Auth session bootstrap & state listener
   useEffect(() => {
     void loadDepartments();
 
@@ -138,7 +157,10 @@ export default function App() {
 
     let mounted = true;
 
-    const syncSession = async (authUser: import('@supabase/supabase-js').User | null) => {
+    const syncSession = async (
+      authUser: import('@supabase/supabase-js').User | null,
+      showLoader = false
+    ) => {
       if (!authUser) {
         if (mounted) {
           setCurrentUser(null);
@@ -150,7 +172,11 @@ export default function App() {
         return;
       }
 
-      if (mounted) setLoading(true);
+      const isSameActiveUser = currentUserRef.current?.id === authUser.id;
+      if (mounted && showLoader && !isSameActiveUser) {
+        setLoading(true);
+      }
+
       const { profile, error } = await ensureAuthenticatedProfile(authUser);
       if (mounted) {
         if (profile && profile.department_name) {
@@ -166,13 +192,14 @@ export default function App() {
     };
 
     supabase.auth.getSession().then(({ data: { session } }) => {
-      void syncSession(session?.user || null);
+      void syncSession(session?.user || null, true);
     });
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      void syncSession(session?.user || null);
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      const shouldShowLoader = event === 'SIGNED_IN' || event === 'SIGNED_OUT';
+      void syncSession(session?.user || null, shouldShowLoader);
     });
 
     return () => {
@@ -181,12 +208,12 @@ export default function App() {
     };
   }, [loadDepartments]);
 
-  // Re-load live Supabase department UUIDs once a user authenticates (in case anon read failed)
+  // Re-load live Supabase department UUIDs once a user authenticates
   useEffect(() => {
     if (currentUser) {
       void loadDepartments();
     }
-  }, [currentUser, loadDepartments]);
+  }, [currentUser?.id, loadDepartments]);
 
   const fetchActiveSOS = useCallback(async () => {
     if (!isSupabaseConfigured || !currentUser) {
@@ -226,14 +253,193 @@ export default function App() {
     }
   }, [currentUser]);
 
-  // Real-time SOS & grievance updates via Supabase Realtime
+  // Fetch persistent & derived notifications from Supabase so the panel is always populated
+  const loadNotifications = useCallback(async () => {
+    if (!isSupabaseConfigured || !currentUser) {
+      setNotifications([]);
+      return;
+    }
+
+    try {
+      const readSet = loadReadNotificationIds(currentUser.id);
+      const collected: ComplaintNotification[] = [];
+
+      // 1. Query dedicated public.notifications table if deployed
+      if (notificationsTableAvailableRef.current) {
+        const { data: dbNotifs, error: dbNotifsErr } = await supabase
+          .from('notifications')
+          .select('id, user_id, complaint_id, tracking_id, text, type, is_read, created_at')
+          .eq('user_id', currentUser.id)
+          .order('created_at', { ascending: false })
+          .limit(20);
+
+        if (dbNotifsErr) {
+          if (
+            dbNotifsErr.code === 'PGRST205' ||
+            dbNotifsErr.code === '42P01' ||
+            dbNotifsErr.message?.toLowerCase().includes('schema cache') ||
+            dbNotifsErr.message?.toLowerCase().includes('does not exist')
+          ) {
+            notificationsTableAvailableRef.current = false;
+          }
+        } else if (dbNotifs) {
+          for (const n of dbNotifs as any[]) {
+            collected.push({
+              id: `db-${n.id}`,
+              user_id: n.user_id,
+              complaint_id: n.complaint_id || '',
+              tracking_id: n.tracking_id || '',
+              text: n.text,
+              type: n.type || 'status_change',
+              is_read: Boolean(n.is_read) || readSet.has(`db-${n.id}`),
+              created_at: n.created_at,
+            });
+          }
+        }
+      }
+
+      // 2. Query RLS-scoped complaints for active SOS & recent department/student activity
+      let cmpQuery = supabase
+        .from('complaints')
+        .select('id, tracking_id, subject, status, is_sos, department_id, user_id, created_at, updated_at')
+        .order('updated_at', { ascending: false })
+        .limit(25);
+
+      if (currentUser.role === 'student') {
+        cmpQuery = cmpQuery.eq('user_id', currentUser.id);
+      } else if (currentUser.role !== 'super_admin' && isValidUuid(currentUser.department_id)) {
+        cmpQuery = cmpQuery.eq('department_id', currentUser.department_id);
+      }
+
+      const { data: cmpRows } = await cmpQuery;
+      const complaintMap = new Map<string, any>();
+      for (const c of (cmpRows || []) as any[]) {
+        complaintMap.set(c.id, c);
+
+        if (c.is_sos && c.status !== 'resolved' && c.status !== 'closed') {
+          const nid = `sos-${c.id}`;
+          collected.push({
+            id: nid,
+            user_id: currentUser.id,
+            complaint_id: c.id,
+            tracking_id: c.tracking_id,
+            text: `CRITICAL SOS: ${c.subject || c.tracking_id}`,
+            type: 'sos_alert',
+            is_read: readSet.has(nid),
+            created_at: c.created_at,
+          });
+        } else if (currentUser.role !== 'student' && c.status === 'submitted') {
+          const nid = `intake-${c.id}`;
+          collected.push({
+            id: nid,
+            user_id: currentUser.id,
+            complaint_id: c.id,
+            tracking_id: c.tracking_id,
+            text: `New grievance ${c.tracking_id}: ${c.subject}`,
+            type: 'assignment',
+            is_read: readSet.has(nid),
+            created_at: c.created_at,
+          });
+        }
+      }
+
+      // 3. Query RLS-scoped complaint_history updates
+      const { data: histRows } = await supabase
+        .from('complaint_history')
+        .select('id, complaint_id, actor_id, actor_name, action, from_status, to_status, note, created_at')
+        .order('created_at', { ascending: false })
+        .limit(20);
+
+      for (const h of (histRows || []) as any[]) {
+        if (h.actor_id === currentUser.id && h.action !== 'SUBMITTED') continue;
+        const c = complaintMap.get(h.complaint_id);
+        const trackingLabel = c?.tracking_id || 'Ticket';
+        const nid = `hist-${h.id}`;
+        let text = `${trackingLabel} updated`;
+        let type: ComplaintNotification['type'] = 'status_change';
+
+        if (h.action === 'DEPARTMENT_TRANSFERRED') {
+          text = `${trackingLabel} forwarded across departments`;
+          type = 'forwarded';
+        } else if (h.action === 'REOPENED') {
+          text = `${trackingLabel} was reopened`;
+          type = 'status_change';
+        } else if (h.action === 'STATUS_UPDATED' && h.to_status) {
+          text = `${trackingLabel} status changed to ${String(h.to_status).replace('_', ' ')}`;
+          type = 'status_change';
+        } else if (h.action === 'SUBMITTED') {
+          text = `${trackingLabel} registered (${c?.subject || 'Grievance'})`;
+          type = 'assignment';
+        }
+
+        collected.push({
+          id: nid,
+          user_id: currentUser.id,
+          complaint_id: h.complaint_id,
+          tracking_id: c?.tracking_id || '',
+          text,
+          type,
+          is_read: readSet.has(nid),
+          created_at: h.created_at,
+        });
+      }
+
+      // 4. Query RLS-scoped complaint_messages from other parties
+      let msgQuery = supabase
+        .from('complaint_messages')
+        .select('id, complaint_id, sender_id, sender_name, body, is_internal, created_at')
+        .neq('sender_id', currentUser.id)
+        .order('created_at', { ascending: false })
+        .limit(15);
+
+      if (currentUser.role === 'student') {
+        msgQuery = msgQuery.eq('is_internal', false);
+      }
+
+      const { data: msgRows } = await msgQuery;
+      for (const m of (msgRows || []) as any[]) {
+        const c = complaintMap.get(m.complaint_id);
+        const trackingLabel = c?.tracking_id || 'Ticket';
+        const nid = `msg-${m.id}`;
+        collected.push({
+          id: nid,
+          user_id: currentUser.id,
+          complaint_id: m.complaint_id,
+          tracking_id: c?.tracking_id || '',
+          text: `New message on ${trackingLabel} from ${m.sender_name}: "${String(m.body || '').slice(0, 60)}"`,
+          type: 'new_message',
+          is_read: readSet.has(nid),
+          created_at: m.created_at,
+        });
+      }
+
+      // Deduplicate and sort newest first
+      const deduped = new Map<string, ComplaintNotification>();
+      for (const item of collected) {
+        if (!deduped.has(item.id)) {
+          deduped.set(item.id, item);
+        }
+      }
+
+      const sorted = Array.from(deduped.values())
+        .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+        .slice(0, 25);
+
+      setNotifications(sorted);
+    } catch (err) {
+      console.error('Failed to load notifications:', err);
+    }
+  }, [currentUser]);
+
+  // Real-time SOS, grievance, history & message updates via Supabase Realtime
   useEffect(() => {
     if (!isSupabaseConfigured || !currentUser) return;
 
     void fetchActiveSOS();
+    void loadNotifications();
 
     const channel = supabase
-      .channel(`baust-complaints-${currentUser.id}`)
+      .channel(`baust-realtime-${currentUser.id}`)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'complaints' },
@@ -246,28 +452,28 @@ export default function App() {
               (currentUser.department_id && record.department_id === currentUser.department_id);
 
             if (isRelevant) {
-              if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
-                const text =
-                  payload.eventType === 'INSERT'
-                    ? `${record.is_sos ? 'CRITICAL SOS: ' : 'New grievance: '}${record.subject || record.tracking_id}`
-                    : `Updated ${record.tracking_id} (${String(record.status || '').replace('_', ' ')})`;
-
-                setNotifications((prev) => [
-                  {
-                    id: `rt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                    user_id: currentUser.id,
-                    complaint_id: record.id,
-                    tracking_id: record.tracking_id || '',
-                    text,
-                    type: record.is_sos ? 'sos_alert' : 'status_change',
-                    is_read: false,
-                    created_at: new Date().toISOString(),
-                  },
-                  ...prev.slice(0, 19),
-                ]);
-              }
               void fetchActiveSOS();
+              void loadNotifications();
               setRefreshTrigger((prev) => prev + 1);
+            }
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'complaint_history' },
+        () => {
+          void loadNotifications();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'complaint_messages' },
+        (payload) => {
+          const msg: any = payload.new;
+          if (msg && msg.sender_id !== currentUser.id) {
+            if (!(currentUser.role === 'student' && msg.is_internal)) {
+              void loadNotifications();
             }
           }
         }
@@ -277,7 +483,7 @@ export default function App() {
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [currentUser, fetchActiveSOS]);
+  }, [currentUser, fetchActiveSOS, loadNotifications]);
 
   const handleAuthSuccess = (profile: UserProfile) => {
     if (profile.department_name) {
@@ -306,9 +512,38 @@ export default function App() {
   };
 
   const handleMarkNotificationRead = (id: string) => {
+    if (currentUser) {
+      const readSet = loadReadNotificationIds(currentUser.id);
+      readSet.add(id);
+      saveReadNotificationIds(currentUser.id, readSet);
+      if (id.startsWith('db-') && notificationsTableAvailableRef.current) {
+        const dbId = id.slice(3);
+        void supabase
+          .from('notifications')
+          .update({ is_read: true })
+          .eq('id', dbId)
+          .eq('user_id', currentUser.id);
+      }
+    }
     setNotifications((prev) =>
       prev.map((n) => (n.id === id ? { ...n, is_read: true } : n))
     );
+  };
+
+  const handleMarkAllNotificationsRead = () => {
+    if (currentUser) {
+      const readSet = loadReadNotificationIds(currentUser.id);
+      notifications.forEach((n) => readSet.add(n.id));
+      saveReadNotificationIds(currentUser.id, readSet);
+      if (notificationsTableAvailableRef.current) {
+        void supabase
+          .from('notifications')
+          .update({ is_read: true })
+          .eq('user_id', currentUser.id)
+          .eq('is_read', false);
+      }
+    }
+    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
   };
 
   const handleComplaintSubmitted = (complaint: Complaint) => {
@@ -316,6 +551,7 @@ export default function App() {
       setActiveSosComplaint(complaint);
     }
     setRefreshTrigger((prev) => prev + 1);
+    void loadNotifications();
   };
 
   return (
@@ -327,7 +563,7 @@ export default function App() {
           onTriageClick={(c) => setSelectedComplaintId(c.id)}
         />
 
-        {/* Navbar (No Demo Persona Switcher) */}
+        {/* Sticky Top Navbar */}
         <BAUSTNavbar
           currentUser={currentUser}
           onLogout={() => void handleLogout()}
@@ -338,11 +574,12 @@ export default function App() {
           onOpenProfileModal={() => setProfileModalOpen(true)}
           notifications={notifications}
           onMarkNotificationRead={handleMarkNotificationRead}
+          onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
           onSelectComplaintFromNotif={(id) => setSelectedComplaintId(id)}
         />
 
-        {/* Main Viewport with Strict Protected Routes & SPA Fallback (BUG 1 & BUG 2) */}
-        <main className="flex-1 py-4 sm:py-8 px-3 sm:px-6 lg:px-8">
+        {/* Main Viewport with Strict Protected Routes & Proper Top Spacing */}
+        <main className="flex-1 pt-6 pb-8 sm:pt-8 sm:pb-10 px-3 sm:px-6 lg:px-8">
           {authError && (
             <div className="max-w-xl mx-auto mb-5 p-4 bg-rose-50 border border-rose-300 rounded-xl text-xs text-rose-900 space-y-2.5 shadow-xs">
               <div>
@@ -368,34 +605,18 @@ export default function App() {
             </div>
           )}
           <Routes>
-            {/* Landing page: Root / and /login both render LoginPage */}
-            <Route
-              path="/"
-              element={
-                <LoginPage
-                  departments={departments}
-                  currentUser={currentUser}
-                  onLogout={handleLogout}
-                  onAuthSuccess={handleAuthSuccess}
-                />
-              }
-            />
-
             <Route
               path="/login"
               element={
-                <LoginPage
-                  departments={departments}
-                  currentUser={currentUser}
-                  onLogout={handleLogout}
-                  onAuthSuccess={handleAuthSuccess}
-                />
+                !loading && currentUser ? (
+                  <Navigate to="/" replace />
+                ) : (
+                  <LoginPage
+                    departments={departments}
+                    onAuthSuccess={handleAuthSuccess}
+                  />
+                )
               }
-            />
-
-            <Route
-              path="/logout"
-              element={<LogoutHandler onLogout={handleLogout} />}
             />
 
             <Route
@@ -405,7 +626,7 @@ export default function App() {
 
             <Route element={<ProtectedRoute user={currentUser} loading={loading} />}>
               <Route
-                path="/dashboard"
+                path="/"
                 element={
                   currentUser ? (
                     <HomeDashboard
@@ -417,7 +638,7 @@ export default function App() {
                       onCategoriesChanged={() => setCategoryRefreshKey((k) => k + 1)}
                     />
                   ) : (
-                    <Navigate to="/" replace />
+                    <Navigate to="/login" replace />
                   )
                 }
               />
@@ -433,7 +654,7 @@ export default function App() {
                       refreshTrigger={refreshTrigger}
                     />
                   ) : (
-                    <Navigate to="/" replace />
+                    <Navigate to="/login" replace />
                   )
                 }
               />
@@ -484,19 +705,6 @@ export default function App() {
                   </ProtectedRoute>
                 }
               />
-
-              <Route
-                path="/architecture"
-                element={
-                  <ProtectedRoute
-                    user={currentUser}
-                    loading={loading}
-                    allowedRoles={['super_admin']}
-                  >
-                    <BAUSTArchitectureViewer />
-                  </ProtectedRoute>
-                }
-              />
             </Route>
 
             {/* Fallback catches deep-links/unknown routes cleanly */}
@@ -504,7 +712,7 @@ export default function App() {
           </Routes>
         </main>
 
-        {/* Authentication Modal (Email/Password Sign In & Sign Up) */}
+        {/* Authentication Modal */}
         <BAUSTAuthModal
           isOpen={authModalOpen}
           onClose={() => setAuthModalOpen(false)}
@@ -536,6 +744,7 @@ export default function App() {
             onRefresh={() => {
               setRefreshTrigger((prev) => prev + 1);
               void fetchActiveSOS();
+              void loadNotifications();
             }}
           />
         )}
@@ -563,7 +772,7 @@ export default function App() {
             </div>
 
             <div className="text-[11px] text-slate-500 font-mono">
-              Department-Level Routing Engine · Supabase Auth & RLS Active
+              Department-Level Routing Engine · Role-Based Access Active
             </div>
           </div>
         </footer>

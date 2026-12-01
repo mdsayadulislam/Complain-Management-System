@@ -89,7 +89,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
           error.message?.toLowerCase().includes('does not exist')
         ) {
           setErrorMsg(
-            "Could not find the table 'public.categories' in the schema cache. Please execute supabase/migrations/20261130_create_departmental_categories.sql in Supabase SQL Editor."
+            'Departmental categories service is currently unavailable. Please try again later or contact ICT support.'
           );
           setCategories([]);
           return;
@@ -154,7 +154,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
           error.message?.toLowerCase().includes('schema cache')
         ) {
           throw new Error(
-            "Could not find the table 'public.categories' in the schema cache. Please execute supabase/migrations/20261130_create_departmental_categories.sql in Supabase SQL Editor."
+            'Departmental categories service is currently unavailable. Please contact ICT support.'
           );
         }
         throw error;

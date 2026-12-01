@@ -163,7 +163,7 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
               (uploadError as any).statusCode === '403';
             if (isRlsError) {
               pushErrorToast(
-                `Upload failed for "${file.name}": Storage permission blocked by RLS policy. Please execute the updated SQL in Supabase SQL Editor.`
+                `Upload failed for "${file.name}": Storage permission denied. Please sign in again or contact ICT support.`
               );
             } else {
               pushErrorToast(`Upload failed for "${file.name}": ${uploadError.message}`);

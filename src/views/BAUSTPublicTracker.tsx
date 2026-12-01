@@ -8,19 +8,48 @@ import {
   MessageSquare,
   Star,
   Lock,
-  Copy,
   Loader2,
+  Clock,
 } from 'lucide-react';
-import { Complaint, ComplaintMessage, ComplaintStatus, UserProfile } from '../types/index.ts';
+import {
+  Complaint,
+  ComplaintHistoryItem,
+  ComplaintMessage,
+  ComplaintStatus,
+  UserProfile,
+  formatTicketSubject,
+} from '../types/index.ts';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 
 interface BAUSTPublicTrackerProps {
   currentUser?: UserProfile | null;
 }
 
+type TrackedComplaint = Complaint & {
+  is_owner?: boolean;
+  is_stakeholder?: boolean;
+};
+
+function sanitizePublicMilestoneNote(h: ComplaintHistoryItem): string {
+  switch (h.action) {
+    case 'SUBMITTED':
+      return 'Complaint registered and routed to the designated department.';
+    case 'DEPARTMENT_TRANSFERRED':
+      return 'Complaint reassigned to another BAUST department for handling.';
+    case 'REOPENED':
+      return 'Complainant requested case reopening.';
+    case 'STATUS_UPDATED':
+      return h.to_status
+        ? `Status updated to ${h.to_status.replace('_', ' ')}.`
+        : 'Case status updated.';
+    default:
+      return 'Public lifecycle milestone recorded.';
+  }
+}
+
 export const BAUSTPublicTracker: React.FC<BAUSTPublicTrackerProps> = ({ currentUser }) => {
   const [trackingIdInput, setTrackingIdInput] = useState('');
-  const [complaint, setComplaint] = useState<Complaint | null>(null);
+  const [complaint, setComplaint] = useState<TrackedComplaint | null>(null);
   const [messages, setMessages] = useState<ComplaintMessage[]>([]);
   const [newMessage, setNewMessage] = useState('');
   const [loading, setLoading] = useState(false);
@@ -35,13 +64,21 @@ export const BAUSTPublicTracker: React.FC<BAUSTPublicTrackerProps> = ({ currentU
   const [reopenReason, setReopenReason] = useState('');
   const [reopenSubmitting, setReopenSubmitting] = useState(false);
   const [sendingMessage, setSendingMessage] = useState(false);
-  const [missingRpcSqlNeeded, setMissingRpcSqlNeeded] = useState(false);
-  const [copiedRpcSql, setCopiedRpcSql] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Live Realtime updates for public messages while tracking a complaint
+  const canInteractAsStakeholder = Boolean(
+    currentUser &&
+      complaint &&
+      (complaint.is_stakeholder ||
+        (complaint.user_id && currentUser.id === complaint.user_id) ||
+        currentUser.role === 'super_admin' ||
+        (currentUser.role !== 'student' &&
+          currentUser.department_id === complaint.department_id))
+  );
+
+  // Live Realtime updates for messages ONLY when authenticated stakeholder
   useEffect(() => {
-    if (!complaint?.id || !isSupabaseConfigured) return;
+    if (!complaint?.id || !canInteractAsStakeholder || !isSupabaseConfigured) return;
 
     const channel = supabase
       .channel(`tracker-messages-${complaint.id}`)
@@ -75,29 +112,11 @@ export const BAUSTPublicTracker: React.FC<BAUSTPublicTrackerProps> = ({ currentU
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [complaint?.id, complaint?.is_anonymous, complaint?.user_id]);
+  }, [complaint?.id, complaint?.is_anonymous, complaint?.user_id, canInteractAsStakeholder]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length]);
-
-  const trackRpcSql = `CREATE OR REPLACE FUNCTION public.track_complaint_by_id(p_tracking_id VARCHAR)
-RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE v_complaint RECORD; v_history JSONB; v_messages JSONB; v_feedback JSONB;
-BEGIN
-    SELECT c.id, c.tracking_id, c.user_id, c.department_id, d.code AS department_code, d.name AS department_name,
-           c.category, c.subject, c.description, c.priority, c.is_sos, c.status, c.is_anonymous, c.deadline, c.created_at, c.updated_at
-    INTO v_complaint FROM public.complaints c JOIN public.departments d ON d.id = c.department_id
-    WHERE UPPER(c.tracking_id) = UPPER(TRIM(p_tracking_id)) LIMIT 1;
-    IF NOT FOUND THEN RETURN NULL; END IF;
-    SELECT COALESCE(jsonb_agg(jsonb_build_object('id', h.id, 'complaint_id', h.complaint_id, 'actor_id', h.actor_id, 'actor_name', h.actor_name, 'action', h.action, 'from_status', h.from_status, 'to_status', h.to_status, 'note', h.note, 'created_at', h.created_at) ORDER BY h.created_at ASC), '[]'::jsonb) INTO v_history FROM public.complaint_history h WHERE h.complaint_id = v_complaint.id;
-    SELECT COALESCE(jsonb_agg(jsonb_build_object('id', m.id, 'complaint_id', m.complaint_id, 'sender_id', m.sender_id, 'sender_name', CASE WHEN v_complaint.is_anonymous AND m.sender_id = v_complaint.user_id THEN 'Anonymous Student' ELSE m.sender_name END, 'sender_role', m.sender_role, 'body', m.body, 'is_internal', m.is_internal, 'created_at', m.created_at) ORDER BY m.created_at ASC), '[]'::jsonb) INTO v_messages FROM public.complaint_messages m WHERE m.complaint_id = v_complaint.id AND m.is_internal = FALSE;
-    SELECT to_jsonb(f.*) INTO v_feedback FROM public.complaint_feedback f WHERE f.complaint_id = v_complaint.id LIMIT 1;
-    RETURN jsonb_build_object('id', v_complaint.id, 'tracking_id', v_complaint.tracking_id, 'user_id', v_complaint.user_id, 'department_id', v_complaint.department_id, 'department_code', v_complaint.department_code, 'department_name', v_complaint.department_name, 'category', v_complaint.category, 'subject', v_complaint.subject, 'description', v_complaint.description, 'priority', v_complaint.priority, 'is_sos', v_complaint.is_sos, 'status', v_complaint.status, 'is_anonymous', v_complaint.is_anonymous, 'deadline', v_complaint.deadline, 'created_at', v_complaint.created_at, 'updated_at', v_complaint.updated_at, 'history', v_history, 'messages', v_messages, 'feedback', v_feedback);
-END; $$;
-REVOKE ALL ON FUNCTION public.track_complaint_by_id(VARCHAR) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.track_complaint_by_id(VARCHAR) TO anon, authenticated;
-NOTIFY pgrst, 'reload schema';`;
 
   const handleTrack = async (e?: React.FormEvent, customId?: string) => {
     if (e) e.preventDefault();
@@ -105,20 +124,19 @@ NOTIFY pgrst, 'reload schema';`;
     if (!id) return;
 
     if (!isSupabaseConfigured) {
-      setErrorMsg('Supabase is not configured. Please add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
+      setErrorMsg('Public tracking service is currently unavailable.');
       return;
     }
 
     setLoading(true);
     setErrorMsg(null);
-    setMissingRpcSqlNeeded(false);
 
     try {
       const { data, error } = await supabase.rpc('track_complaint_by_id', {
         p_tracking_id: id,
       });
 
-      let tracked: Complaint | null = null;
+      let tracked: TrackedComplaint | null = null;
 
       if (error) {
         const lowerMsg = error.message.toLowerCase();
@@ -132,9 +150,8 @@ NOTIFY pgrst, 'reload schema';`;
         }
 
         if (!currentUser) {
-          setMissingRpcSqlNeeded(true);
           throw new Error(
-            'Public tracking RPC (track_complaint_by_id) has not been created in Supabase yet. Run the SQL snippet below in Supabase SQL Editor, or sign in to track your complaint.'
+            'Public tracking lookup requires sign-in or service configuration. Please sign in to track your complaint.'
           );
         }
 
@@ -144,50 +161,92 @@ NOTIFY pgrst, 'reload schema';`;
           .ilike('tracking_id', id)
           .maybeSingle();
 
-        if (rowErr) {
-          throw new Error(rowErr.message);
-        }
-        if (!row) {
-          throw new Error('No BAUST grievance found with this tracking ID.');
-        }
+        if (rowErr) throw new Error(rowErr.message);
+        if (!row) throw new Error('No BAUST grievance found with this tracking ID.');
 
         const deptObj = Array.isArray((row as any).dept) ? (row as any).dept[0] : (row as any).dept;
+        const isStakeholder =
+          currentUser.id === row.user_id ||
+          currentUser.role === 'super_admin' ||
+          (currentUser.role !== 'student' && currentUser.department_id === row.department_id);
+
         const [{ data: histRows }, { data: msgRows }, { data: fbRow }] = await Promise.all([
           supabase
             .from('complaint_history')
-            .select('*')
+            .select('id, complaint_id, actor_id, actor_name, action, from_status, to_status, note, created_at')
             .eq('complaint_id', row.id)
             .order('created_at', { ascending: true }),
-          supabase
-            .from('complaint_messages')
-            .select('*')
-            .eq('complaint_id', row.id)
-            .eq('is_internal', false)
-            .order('created_at', { ascending: true }),
-          supabase
-            .from('complaint_feedback')
-            .select('*')
-            .eq('complaint_id', row.id)
-            .maybeSingle(),
+          isStakeholder
+            ? supabase
+                .from('complaint_messages')
+                .select('id, complaint_id, sender_id, sender_name, sender_role, body, is_internal, created_at')
+                .eq('complaint_id', row.id)
+                .eq('is_internal', false)
+                .order('created_at', { ascending: true })
+            : Promise.resolve({ data: [] }),
+          isStakeholder
+            ? supabase
+                .from('complaint_feedback')
+                .select('*')
+                .eq('complaint_id', row.id)
+                .maybeSingle()
+            : Promise.resolve({ data: null }),
         ]);
 
         tracked = {
           ...(row as any),
+          is_owner: currentUser.id === row.user_id,
+          is_stakeholder: isStakeholder,
           department_code: deptObj?.code || '',
           department_name: deptObj?.name || '',
-          history: (histRows || []) as any[],
-          messages: (msgRows || []) as any[],
+          history: (histRows || []) as ComplaintHistoryItem[],
+          messages: (msgRows || []) as ComplaintMessage[],
           feedback: (fbRow as any) || undefined,
-        } as Complaint;
+        } as TrackedComplaint;
       } else {
         if (!data) {
           throw new Error('No BAUST grievance found with this tracking ID.');
         }
-        tracked = data as Complaint;
+        tracked = data as TrackedComplaint;
+      }
+
+      // Defense-in-depth client sanitization: strip private fields for non-stakeholders
+      const isAuthorizedViewer = Boolean(
+        currentUser &&
+          tracked &&
+          (tracked.is_stakeholder ||
+            (tracked.user_id && currentUser.id === tracked.user_id) ||
+            currentUser.role === 'super_admin' ||
+            (currentUser.role !== 'student' &&
+              currentUser.department_id === tracked.department_id))
+      );
+
+      if (!isAuthorizedViewer && tracked) {
+        tracked = {
+          ...tracked,
+          user_id: '',
+          student_name: '',
+          student_id: '',
+          student_email: '',
+          description: '',
+          messages: [],
+          feedback: null,
+          history: (tracked.history || [])
+            .filter((h) => h.action !== 'IDENTITY_REVEALED')
+            .map((h) => ({
+              ...h,
+              actor_id: '',
+              actor_name:
+                h.action === 'SUBMITTED' || h.action === 'REOPENED'
+                  ? 'Complainant'
+                  : 'Department Authority',
+              note: sanitizePublicMilestoneNote(h),
+            })),
+        };
       }
 
       setComplaint(tracked);
-      setMessages(tracked.messages || []);
+      setMessages(isAuthorizedViewer ? (tracked.messages || []).filter((m) => !m.is_internal) : []);
       setFeedbackSent(Boolean(tracked.feedback));
     } catch (err: any) {
       setComplaint(null);
@@ -198,16 +257,16 @@ NOTIFY pgrst, 'reload schema';`;
     }
   };
 
-  const canInteractAsStakeholder =
-    Boolean(currentUser) &&
-    Boolean(complaint) &&
-    (currentUser!.id === complaint!.user_id ||
-      currentUser!.role === 'super_admin' ||
-      currentUser!.department_id === complaint!.department_id);
-
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!complaint || !currentUser || !newMessage.trim() || !isSupabaseConfigured || sendingMessage) {
+    if (
+      !complaint ||
+      !currentUser ||
+      !canInteractAsStakeholder ||
+      !newMessage.trim() ||
+      !isSupabaseConfigured ||
+      sendingMessage
+    ) {
       return;
     }
 
@@ -284,7 +343,7 @@ NOTIFY pgrst, 'reload schema';`;
       const prevStatus = complaint.status;
       const { error } = await supabase
         .from('complaints')
-        .update({ status: 'reopened' })
+        .update({ status: 'reopened', resolved_at: null })
         .eq('id', complaint.id);
 
       if (error) throw error;
@@ -311,6 +370,11 @@ NOTIFY pgrst, 'reload schema';`;
 
   const steps: ComplaintStatus[] = ['submitted', 'under_review', 'assigned', 'in_progress', 'resolved'];
   const currentStepIndex = complaint ? steps.indexOf(complaint.status as any) : -1;
+  const isOwner = Boolean(
+    currentUser && complaint && (complaint.is_owner || (complaint.user_id && currentUser.id === complaint.user_id))
+  );
+  const isResolvedOrClosed =
+    complaint?.status === 'resolved' || complaint?.status === 'closed';
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -341,7 +405,7 @@ NOTIFY pgrst, 'reload schema';`;
           </div>
           <button
             type="submit"
-            disabled={loading || !trackingIdInput.trim()}
+            disabled={loading}
             className="w-full sm:w-auto px-6 py-2.5 sm:py-2 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors shrink-0 disabled:opacity-50"
           >
             {loading ? 'Searching...' : 'Track Ticket'}
@@ -350,35 +414,8 @@ NOTIFY pgrst, 'reload schema';`;
       </div>
 
       {errorMsg && (
-        <div className="p-4 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl space-y-2.5">
-          <div className="text-center font-medium">{errorMsg}</div>
-          {missingRpcSqlNeeded && (
-            <div className="space-y-2 pt-1">
-              <pre className="p-2.5 bg-slate-900 text-emerald-300 rounded-lg overflow-x-auto max-h-36 text-[10px] font-mono select-all whitespace-pre-wrap text-left">
-                {trackRpcSql}
-              </pre>
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(trackRpcSql);
-                    setCopiedRpcSql(true);
-                    setTimeout(() => setCopiedRpcSql(false), 2500);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg text-[11px] transition-colors"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>{copiedRpcSql ? 'SQL Fix Copied!' : 'Copy SQL Fix for Supabase'}</span>
-                </button>
-                <Link
-                  to="/login"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white font-semibold rounded-lg text-[11px] transition-colors"
-                >
-                  <span>Sign In to Track</span>
-                </Link>
-              </div>
-            </div>
-          )}
+        <div className="p-4 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl text-center font-medium">
+          {errorMsg}
         </div>
       )}
 
@@ -410,7 +447,9 @@ NOTIFY pgrst, 'reload schema';`;
               </span>
             </div>
 
-            <h2 className="text-base sm:text-lg font-bold text-slate-900 mt-3">{complaint.subject}</h2>
+            <h2 className="text-base sm:text-lg font-bold text-slate-900 mt-3">
+              {formatTicketSubject(complaint.subject)}
+            </h2>
 
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-2">
               <span>{complaint.category}</span>
@@ -418,6 +457,24 @@ NOTIFY pgrst, 'reload schema';`;
               <span>Priority: {complaint.priority.toUpperCase()}</span>
               <span aria-hidden="true">·</span>
               <span>Registered {new Date(complaint.created_at).toLocaleDateString()}</span>
+              <span aria-hidden="true">·</span>
+              {isResolvedOrClosed ? (
+                <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Resolved{' '}
+                  {new Date(complaint.resolved_at || complaint.updated_at).toLocaleString([], {
+                    month: 'short',
+                    day: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </span>
+              ) : complaint.deadline ? (
+                <span className="inline-flex items-center gap-1 font-mono text-slate-600">
+                  <Clock className="w-3.5 h-3.5" />
+                  SLA: {new Date(complaint.deadline).toLocaleDateString()}
+                </span>
+              ) : null}
             </div>
           </div>
 
@@ -463,20 +520,31 @@ NOTIFY pgrst, 'reload schema';`;
             </div>
           </div>
 
-          {/* Grievance Statement */}
-          <div className="px-4 sm:px-6">
-            <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-              Grievance Details
-            </h3>
-            <div className="p-3.5 sm:p-4 bg-slate-50 border border-slate-200 rounded-lg text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-wrap">
-              {complaint.description}
+          {/* Grievance Statement (Authorized Stakeholders Only; Masked for Public) */}
+          {canInteractAsStakeholder && complaint.description ? (
+            <div className="px-4 sm:px-6">
+              <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
+                Grievance Details
+              </h3>
+              <div className="p-3.5 sm:p-4 bg-slate-50 border border-slate-200 rounded-lg text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-wrap">
+                {complaint.description}
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="px-4 sm:px-6">
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg flex items-center gap-2.5 text-xs text-slate-600">
+                <Lock className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span>
+                  Detailed grievance statement, complainant identity, and case messages are privacy-protected. Sign in as the complainant or assigned department authority to inspect full case correspondence.
+                </span>
+              </div>
+            </div>
+          )}
 
-          {/* Action History */}
-          <div className="px-4 sm:px-6">
+          {/* Action History (Sanitized public milestones for non-stakeholders) */}
+          <div className="px-4 sm:px-6 pb-2">
             <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-              Department Action Log
+              {canInteractAsStakeholder ? 'Department Action Log' : 'Public Status Milestones'}
             </h3>
             <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 overflow-hidden bg-white">
               {complaint.history && complaint.history.length > 0 ? (
@@ -486,16 +554,26 @@ NOTIFY pgrst, 'reload schema';`;
                       {i + 1}
                     </span>
                     <div className="flex-1">
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold text-slate-800">{h.actor_name}</span>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-800">
+                          {canInteractAsStakeholder
+                            ? h.actor_name
+                            : h.action === 'SUBMITTED' || h.action === 'REOPENED'
+                            ? 'Complainant'
+                            : 'Department Authority'}
+                        </span>
                         <span className="text-[10px] font-mono text-slate-400">
-                          {new Date(h.created_at).toLocaleTimeString([], {
+                          {new Date(h.created_at).toLocaleString([], {
+                            month: 'short',
+                            day: 'numeric',
                             hour: '2-digit',
                             minute: '2-digit',
                           })}
                         </span>
                       </div>
-                      <p className="text-slate-600 mt-1">{h.note}</p>
+                      <p className="text-slate-600 mt-1">
+                        {canInteractAsStakeholder ? h.note : sanitizePublicMilestoneNote(h)}
+                      </p>
                     </div>
                   </div>
                 ))
@@ -508,8 +586,8 @@ NOTIFY pgrst, 'reload schema';`;
           </div>
 
           {/* Feedback & Reopen (Authenticated Complainant Only) */}
-          {(complaint.status === 'resolved' || complaint.status === 'closed') && (
-            <div className="mx-6 p-4 bg-emerald-50 border border-emerald-200 rounded-lg space-y-3">
+          {isResolvedOrClosed && isOwner && (
+            <div className="mx-4 sm:mx-6 p-4 bg-emerald-50 border border-emerald-200 rounded-lg space-y-3">
               <div className="flex items-center justify-between">
                 <div>
                   <h4 className="text-xs font-bold text-emerald-950">Grievance Resolved</h4>
@@ -517,15 +595,13 @@ NOTIFY pgrst, 'reload schema';`;
                     Satisfaction & reopening controls for {complaint.department_code}.
                   </p>
                 </div>
-                {currentUser && currentUser.id === complaint.user_id && (
-                  <button
-                    type="button"
-                    onClick={() => setShowReopenBox(!showReopenBox)}
-                    className="px-3 py-1 text-xs font-semibold text-rose-700 bg-white border border-rose-300 rounded hover:bg-rose-50"
-                  >
-                    Reopen Issue
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setShowReopenBox(!showReopenBox)}
+                  className="px-3 py-1 text-xs font-semibold text-rose-700 bg-white border border-rose-300 rounded hover:bg-rose-50"
+                >
+                  Reopen Issue
+                </button>
               </div>
 
               {feedbackSent || complaint.feedback ? (
@@ -544,7 +620,7 @@ NOTIFY pgrst, 'reload schema';`;
                   </div>
                   <p>"{complaint.feedback?.comment || comment || 'Thank you for your rating!'}"</p>
                 </div>
-              ) : currentUser && currentUser.id === complaint.user_id ? (
+              ) : (
                 <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-emerald-200">
                   <div className="flex items-center gap-1">
                     {[1, 2, 3, 4, 5].map((s) => (
@@ -573,10 +649,6 @@ NOTIFY pgrst, 'reload schema';`;
                     {feedbackSubmitting ? 'Submitting...' : 'Submit Feedback'}
                   </button>
                 </div>
-              ) : (
-                <p className="text-[11px] text-emerald-800 pt-1">
-                  Sign in as the complainant to submit a rating or reopen this ticket.
-                </p>
               )}
 
               {showReopenBox && (
@@ -602,7 +674,7 @@ NOTIFY pgrst, 'reload schema';`;
             </div>
           )}
 
-          {/* Live Chat with Department */}
+          {/* Live Chat (Strictly Authenticated Stakeholders Only) */}
           <div className="p-4 sm:p-6 border-t border-slate-100 bg-slate-50/60 space-y-3">
             <div className="flex items-center gap-2">
               <MessageSquare className="w-4 h-4 text-emerald-700" />
@@ -611,62 +683,66 @@ NOTIFY pgrst, 'reload schema';`;
               </h3>
             </div>
 
-            <div className="max-h-60 overflow-y-auto space-y-2.5 p-3 bg-white rounded-lg border border-slate-200">
-              {messages.length === 0 ? (
-                <div className="p-4 text-center text-xs text-slate-400">
-                  No chat messages exchanged yet.
-                </div>
-              ) : (
-                messages.map((m) => (
-                  <div key={m.id} className="text-xs space-y-0.5">
-                    <div className="flex items-center gap-1.5 text-[10px] text-slate-400">
-                      <span className="font-semibold text-slate-700">{m.sender_name}</span>
-                      <span className="uppercase text-[9px] px-1 bg-slate-100 rounded">
-                        {m.sender_role}
-                      </span>
-                    </div>
-                    <div className="p-2.5 bg-slate-50 text-slate-800 rounded border border-slate-200 max-w-lg leading-relaxed">
-                      {m.body}
-                    </div>
-                  </div>
-                ))
-              )}
-              <div ref={messagesEndRef} />
-            </div>
-
             {canInteractAsStakeholder ? (
-              <form onSubmit={(e) => void handleSendMessage(e)} className="flex gap-2">
-                <input
-                  type="text"
-                  value={newMessage}
-                  onChange={(e) => setNewMessage(e.target.value)}
-                  disabled={sendingMessage}
-                  placeholder="Ask assigned department officer..."
-                  className="flex-1 min-w-0 px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-600 disabled:bg-slate-100"
-                />
-                <button
-                  type="submit"
-                  disabled={!newMessage.trim() || sendingMessage}
-                  className="px-3.5 sm:px-4 py-2 bg-emerald-700 hover:bg-emerald-600 disabled:opacity-40 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 shrink-0"
-                >
-                  {sendingMessage ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Sending...</span>
-                    </>
+              <>
+                <div className="max-h-60 overflow-y-auto space-y-2.5 p-3 bg-white rounded-lg border border-slate-200">
+                  {messages.length === 0 ? (
+                    <div className="p-4 text-center text-xs text-slate-400">
+                      No chat messages exchanged yet.
+                    </div>
                   ) : (
-                    <>
-                      <Send className="w-3.5 h-3.5" />
-                      <span>Send</span>
-                    </>
+                    messages.map((m) => (
+                      <div key={m.id} className="text-xs space-y-0.5">
+                        <div className="flex items-center gap-1.5 text-[10px] text-slate-400">
+                          <span className="font-semibold text-slate-700">{m.sender_name}</span>
+                          <span className="uppercase text-[9px] px-1 bg-slate-100 rounded">
+                            {m.sender_role}
+                          </span>
+                        </div>
+                        <div className="p-2.5 bg-slate-50 text-slate-800 rounded border border-slate-200 max-w-lg leading-relaxed">
+                          {m.body}
+                        </div>
+                      </div>
+                    ))
                   )}
-                </button>
-              </form>
+                  <div ref={messagesEndRef} />
+                </div>
+
+                <form onSubmit={(e) => void handleSendMessage(e)} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newMessage}
+                    onChange={(e) => setNewMessage(e.target.value)}
+                    disabled={sendingMessage}
+                    placeholder="Ask assigned department officer..."
+                    className="flex-1 min-w-0 px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-600 disabled:bg-slate-100"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!newMessage.trim() || sendingMessage}
+                    className="px-3.5 sm:px-4 py-2 bg-emerald-700 hover:bg-emerald-600 disabled:opacity-40 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 shrink-0"
+                  >
+                    {sendingMessage ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Sending...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Send className="w-3.5 h-3.5" />
+                        <span>Send</span>
+                      </>
+                    )}
+                  </button>
+                </form>
+              </>
             ) : (
               <div className="p-3 bg-white border border-slate-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-slate-600">
                 <div className="flex items-center gap-2">
                   <Lock className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                  <span>Sign in with your verified BAUST account to post messages on this ticket.</span>
+                  <span>
+                    Sign in with your verified BAUST account to view case messages or post replies on this ticket.
+                  </span>
                 </div>
                 {!currentUser && (
                   <Link

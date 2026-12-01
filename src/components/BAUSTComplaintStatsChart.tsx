@@ -13,8 +13,6 @@ import {
 } from 'recharts';
 import {
   BarChart3,
-  Check,
-  Copy,
   Database,
   RefreshCw,
   TrendingUp,
@@ -45,99 +43,6 @@ interface BAUSTComplaintStatsChartProps {
   refreshTrigger?: number;
 }
 
-const RPC_MIGRATION_SQL = `CREATE OR REPLACE FUNCTION public.get_public_complaint_stats()
-RETURNS JSONB
-LANGUAGE plpgsql
-STABLE
-SECURITY DEFINER
-SET search_path = public
-AS $$
-DECLARE
-    v_total_complaints BIGINT := 0;
-    v_active_complaints BIGINT := 0;
-    v_resolved_complaints BIGINT := 0;
-    v_daily_trend JSONB := '[]'::jsonb;
-    v_by_department JSONB := '[]'::jsonb;
-BEGIN
-    SELECT
-        COUNT(*) FILTER (WHERE is_spam = FALSE),
-        COUNT(*) FILTER (WHERE is_spam = FALSE AND status NOT IN ('resolved', 'closed')),
-        COUNT(*) FILTER (WHERE is_spam = FALSE AND status IN ('resolved', 'closed'))
-    INTO
-        v_total_complaints,
-        v_active_complaints,
-        v_resolved_complaints
-    FROM public.complaints;
-
-    WITH daily_counts AS (
-        SELECT
-            DATE(c.created_at AT TIME ZONE 'UTC') AS day_date,
-            COUNT(*)::BIGINT AS daily_count
-        FROM public.complaints c
-        WHERE c.is_spam = FALSE
-        GROUP BY DATE(c.created_at AT TIME ZONE 'UTC')
-    ),
-    cumulative_counts AS (
-        SELECT
-            dc.day_date,
-            dc.daily_count,
-            SUM(dc.daily_count) OVER (ORDER BY dc.day_date ASC)::BIGINT AS cumulative_total
-        FROM daily_counts dc
-        ORDER BY dc.day_date ASC
-    )
-    SELECT COALESCE(
-        jsonb_agg(
-            jsonb_build_object(
-                'date', TO_CHAR(cc.day_date, 'YYYY-MM-DD'),
-                'count', cc.daily_count,
-                'cumulative_total', cc.cumulative_total
-            )
-            ORDER BY cc.day_date ASC
-        ),
-        '[]'::jsonb
-    )
-    INTO v_daily_trend
-    FROM cumulative_counts cc;
-
-    SELECT COALESCE(
-        jsonb_agg(
-            jsonb_build_object(
-                'code', dept_rows.code,
-                'name', dept_rows.name,
-                'count', dept_rows.complaint_count
-            )
-            ORDER BY dept_rows.complaint_count DESC, dept_rows.code ASC
-        ),
-        '[]'::jsonb
-    )
-    INTO v_by_department
-    FROM (
-        SELECT
-            d.code,
-            d.name,
-            COUNT(c.id)::BIGINT AS complaint_count
-        FROM public.departments d
-        LEFT JOIN public.complaints c
-            ON c.department_id = d.id
-           AND c.is_spam = FALSE
-        WHERE d.is_active = TRUE
-        GROUP BY d.id, d.code, d.name
-    ) dept_rows;
-
-    RETURN jsonb_build_object(
-        'total_complaints', COALESCE(v_total_complaints, 0),
-        'active_complaints', COALESCE(v_active_complaints, 0),
-        'resolved_complaints', COALESCE(v_resolved_complaints, 0),
-        'daily_trend', v_daily_trend,
-        'by_department', v_by_department
-    );
-END;
-$$;
-
-REVOKE ALL ON FUNCTION public.get_public_complaint_stats() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.get_public_complaint_stats() TO anon, authenticated;
-NOTIFY pgrst, 'reload schema';`;
-
 const DEPT_BAR_COLORS = [
   '#059669',
   '#0d9488',
@@ -166,7 +71,6 @@ export const BAUSTComplaintStatsChart: React.FC<BAUSTComplaintStatsChartProps> =
   const [rpcMissing, setRpcMissing] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [chartMode, setChartMode] = useState<'trend' | 'department'>('trend');
-  const [copiedSql, setCopiedSql] = useState<boolean>(false);
 
   const loadStats = async () => {
     if (!isSupabaseConfigured) {
@@ -245,16 +149,6 @@ export const BAUSTComplaintStatsChart: React.FC<BAUSTComplaintStatsChartProps> =
     const nonZero = stats.by_department.filter((d) => d.count > 0);
     return nonZero.length > 0 ? nonZero : stats.by_department;
   }, [stats]);
-
-  const handleCopySql = async () => {
-    try {
-      await navigator.clipboard.writeText(RPC_MIGRATION_SQL);
-      setCopiedSql(true);
-      window.setTimeout(() => setCopiedSql(false), 2500);
-    } catch {
-      // Clipboard blocked in restricted context
-    }
-  };
 
   return (
     <section
@@ -382,39 +276,16 @@ export const BAUSTComplaintStatsChart: React.FC<BAUSTComplaintStatsChartProps> =
           <div className="h-2.5 w-full bg-slate-100 rounded" />
         </div>
       ) : rpcMissing ? (
-        <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <Database className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <p className="text-xs font-bold text-slate-900">
-                Aggregate Statistics RPC Pending Setup
-              </p>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Run{' '}
-                <code className="font-mono text-[11px] bg-white px-1.5 py-0.5 rounded border border-amber-200">
-                  supabase/migrations/20261128_public_complaint_stats_rpc.sql
-                </code>{' '}
-                in your Supabase SQL Editor to enable live public and dashboard complaint charts.
-              </p>
-            </div>
+        <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 sm:p-5 flex items-start gap-3">
+          <Database className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <p className="text-xs font-bold text-slate-900">
+              Aggregate Statistics Temporarily Unavailable
+            </p>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              The statistics reporting service is initializing. Please refresh shortly or contact ICT support.
+            </p>
           </div>
-          <button
-            type="button"
-            onClick={() => void handleCopySql()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
-          >
-            {copiedSql ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-emerald-400" />
-                <span>SQL Copied</span>
-              </>
-            ) : (
-              <>
-                <Copy className="w-3.5 h-3.5" />
-                <span>Copy RPC SQL</span>
-              </>
-            )}
-          </button>
         </div>
       ) : errorMessage ? (
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center space-y-1">

@@ -54,11 +54,17 @@ export const BAUSTAnalyticsView: React.FC<BAUSTAnalyticsViewProps> = ({
           deptList = (deptData as BAUSTDepartment[]) || [];
         }
 
-        const { data: cmpData } = await supabase
+        let cmpQuery = supabase
           .from('complaints')
           .select(
-            'id, tracking_id, user_id, department_id, category, subject, description, priority, is_sos, status, deadline, is_anonymous, created_at, updated_at'
+            'id, tracking_id, user_id, department_id, category, subject, description, priority, is_sos, status, deadline, resolved_at, is_anonymous, created_at, updated_at'
           );
+
+        if (currentUser && currentUser.role !== 'super_admin' && currentUser.role !== 'student' && currentUser.department_id) {
+          cmpQuery = cmpQuery.eq('department_id', currentUser.department_id);
+        }
+
+        const { data: cmpData } = await cmpQuery;
 
         const deptMap = new Map(deptList.map((d) => [d.id, d]));
         complaintRows = ((cmpData as any[]) || []).map((c) => {
@@ -123,13 +129,13 @@ export const BAUSTAnalyticsView: React.FC<BAUSTAnalyticsViewProps> = ({
             if (c.department_id !== d.id) return false;
             if (c.status !== 'resolved' && c.status !== 'closed') return false;
             const createdMs = new Date(c.created_at).getTime();
-            const updatedMs = new Date(c.updated_at).getTime();
-            return Number.isFinite(createdMs) && Number.isFinite(updatedMs) && updatedMs >= createdMs;
+            const completedMs = new Date(c.resolved_at || c.updated_at).getTime();
+            return Number.isFinite(createdMs) && Number.isFinite(completedMs) && completedMs >= createdMs;
           });
           if (resolvedWithTimes.length === 0) return null;
           const totalHours = resolvedWithTimes.reduce((sum, c) => {
             const diffHours =
-              (new Date(c.updated_at).getTime() - new Date(c.created_at).getTime()) / (1000 * 60 * 60);
+              (new Date(c.resolved_at || c.updated_at).getTime() - new Date(c.created_at).getTime()) / (1000 * 60 * 60);
             return sum + Math.max(0, diffHours);
           }, 0);
           return {

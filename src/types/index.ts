@@ -146,6 +146,7 @@ export interface Complaint {
   assigned_to: string | null;
   assigned_to_name?: string;
   deadline: string | null;
+  resolved_at?: string | null;
   is_spam: boolean;
   merged_into: string | null;
   attachments?: ComplaintAttachment[];
@@ -199,4 +200,15 @@ export function formatDepartmentDisplayName(dept?: { name?: string; code?: strin
   }
 
   return `${name} (${code})`;
+}
+
+/**
+ * Normalizes whitespace and ensures clean sentence-case capitalization for ticket subjects
+ * without altering existing uppercase acronyms (e.g. CSE, WiFi, SOS, PC, BAUST).
+ */
+export function formatTicketSubject(subject?: string | null): string {
+  if (!subject) return '';
+  const collapsed = subject.trim().replace(/\s+/g, ' ');
+  if (!collapsed) return '';
+  return collapsed.charAt(0).toUpperCase() + collapsed.slice(1);
 }

@@ -13,8 +13,8 @@ import {
   AlertCircle,
   Save,
   Upload,
-  Copy,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import {
   BAUSTDepartment,
   UserProfile,
@@ -26,6 +26,7 @@ const MIN_AVATAR_BYTES = 5 * 1024; // 5 KB
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024; // 2 MB
 const MAX_AVATAR_DIMENSION = 512; // 512x512 px max bounding box
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const AVATAR_BUCKETS = ['avatars', 'profiles'] as const;
 
 interface BAUSTProfileModalProps {
   currentUser: UserProfile | null;
@@ -34,20 +35,6 @@ interface BAUSTProfileModalProps {
   onClose: () => void;
   onProfileUpdated: (updatedUser: UserProfile) => void;
 }
-
-const PROFILE_DEPT_RLS_SQL = `DROP POLICY IF EXISTS "Users can update their own profile" ON public.profiles;
-CREATE POLICY "Users can update their own profile"
-ON public.profiles FOR UPDATE
-TO authenticated
-USING (auth.uid() = id)
-WITH CHECK (
-    auth.uid() = id
-    AND EXISTS (
-        SELECT 1 FROM public.get_profile_immutable_fields(auth.uid()) g
-        WHERE g.role = profiles.role
-          AND g.is_blocked = profiles.is_blocked
-    )
-);`;
 
 async function compressAndResizeImage(file: File): Promise<Blob> {
   return new Promise((resolve, reject) => {
@@ -114,6 +101,37 @@ async function compressAndResizeImage(file: File): Promise<Blob> {
   });
 }
 
+async function uploadAvatarToStorage(userId: string, blob: Blob): Promise<string> {
+  const uploadTs = Date.now();
+  const storagePath = `${userId}/avatar-${uploadTs}.jpg`;
+  let lastErrorMsg = 'Avatar storage bucket is not configured.';
+
+  for (const bucket of AVATAR_BUCKETS) {
+    const { error: uploadError } = await supabase.storage
+      .from(bucket)
+      .upload(storagePath, blob, {
+        contentType: 'image/jpeg',
+        upsert: true,
+      });
+
+    if (!uploadError) {
+      const { data: pubData } = supabase.storage.from(bucket).getPublicUrl(storagePath);
+      const baseUrl = pubData.publicUrl;
+      return baseUrl.includes('?') ? `${baseUrl}&v=${uploadTs}` : `${baseUrl}?v=${uploadTs}`;
+    }
+
+    lastErrorMsg = uploadError.message;
+    const isMissingBucket =
+      uploadError.message.toLowerCase().includes('bucket not found') ||
+      (uploadError as any).statusCode === '404';
+    if (!isMissingBucket) {
+      throw new Error(`Avatar upload failed: ${uploadError.message}`);
+    }
+  }
+
+  throw new Error(`Avatar upload failed: ${lastErrorMsg}`);
+}
+
 export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
   currentUser,
   departments = [],
@@ -121,6 +139,7 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
   onClose,
   onProfileUpdated,
 }) => {
+  const { t } = useTranslation();
   const [fullName, setFullName] = useState<string>(currentUser?.full_name || '');
   const [studentOrEmpId, setStudentOrEmpId] = useState<string>(
     currentUser?.student_or_emp_id || ''
@@ -134,15 +153,19 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
   const [compressing, setCompressing] = useState<boolean>(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [rlsDeptBlocked, setRlsDeptBlocked] = useState<boolean>(false);
-  const [copiedRlsSql, setCopiedRlsSql] = useState<boolean>(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const wasOpenRef = useRef<boolean>(false);
+  const lastUserIdRef = useRef<string | null>(null);
 
+  // Initialize form state ONLY when modal opens or active user changes (never wipe success message after save)
   useEffect(() => {
-    if (isOpen && currentUser) {
+    const justOpened = isOpen && !wasOpenRef.current;
+    const userSwitched = isOpen && currentUser?.id !== lastUserIdRef.current;
+
+    if ((justOpened || userSwitched) && currentUser) {
       setFullName(currentUser.full_name || '');
-      setStudentOrEmpId(currentUser.student_or_emp_id || '');
+      setStudentOrEmpId((currentUser.student_or_emp_id || '').replace(/\s+/g, ''));
 
       let initialDeptId = currentUser.department_id || '';
       if (departments.length > 0) {
@@ -160,11 +183,16 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
       setPhone(currentUser.phone || '');
       setAvatarUrl(currentUser.avatar_url || '');
       setPendingAvatarBlob(null);
-      setPreviewObjectUrl(null);
+      setPreviewObjectUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
       setErrorMessage(null);
       setSuccessMessage(null);
-      setRlsDeptBlocked(false);
+      lastUserIdRef.current = currentUser.id;
     }
+
+    wasOpenRef.current = isOpen;
   }, [isOpen, currentUser, departments]);
 
   useEffect(() => {
@@ -179,6 +207,7 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
 
   const isStudent = currentUser.role === 'student';
   const isSuperAdmin = currentUser.role === 'super_admin';
+  const canEditDepartment = isStudent || isSuperAdmin || !currentUser.department_id;
 
   const matchedSelectedDept = departments.find(
     (d) =>
@@ -216,6 +245,7 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
     if (!file) return;
 
     setErrorMessage(null);
+    setSuccessMessage(null);
 
     if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
       setErrorMessage('Invalid format. Please choose a JPG, PNG, or WebP photo.');
@@ -272,15 +302,23 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
     e.preventDefault();
     setErrorMessage(null);
     setSuccessMessage(null);
-    setRlsDeptBlocked(false);
 
-    if (!fullName.trim()) {
-      setErrorMessage('Full Name is required.');
+    const trimmedName = fullName.trim();
+    const cleanedId = studentOrEmpId.trim().replace(/\s+/g, '').toUpperCase();
+    const trimmedPhone = phone.trim();
+
+    if (!trimmedName || trimmedName.length < 2) {
+      setErrorMessage('Full Name must be at least 2 characters.');
       return;
     }
 
-    if (!studentOrEmpId.trim()) {
+    if (!cleanedId) {
       setErrorMessage(isStudent ? 'Student ID is required.' : 'Teacher / Employee ID is required.');
+      return;
+    }
+
+    if (trimmedPhone && !/^[+\d\s\-()]{6,25}$/.test(trimmedPhone)) {
+      setErrorMessage('Please enter a valid contact phone number (e.g., +880 1711-234567).');
       return;
     }
 
@@ -290,57 +328,43 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
     }
 
     if (!isSupabaseConfigured) {
-      setErrorMessage('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
+      setErrorMessage('Supabase is not configured.');
       return;
     }
 
     setLoading(true);
 
     try {
-      let finalAvatarUrl = avatarUrl;
+      // Never persist temporary blob: URLs to database
+      let finalAvatarUrl = avatarUrl.startsWith('blob:') ? currentUser.avatar_url || '' : avatarUrl;
 
       if (pendingAvatarBlob) {
-        const uploadTs = Date.now();
-        const storagePath = `${currentUser.id}/avatar-${uploadTs}.jpg`;
-        const { error: uploadError } = await supabase.storage
-          .from('profiles')
-          .upload(storagePath, pendingAvatarBlob, {
-            contentType: 'image/jpeg',
-            upsert: true,
-          });
-
-        if (uploadError) {
-          throw new Error(`Avatar upload failed: ${uploadError.message}`);
-        }
-
-        const { data: pubData } = supabase.storage.from('profiles').getPublicUrl(storagePath);
-
-        const baseUrl = pubData.publicUrl;
-        finalAvatarUrl = baseUrl.includes('?')
-          ? `${baseUrl}&v=${uploadTs}`
-          : `${baseUrl}?v=${uploadTs}`;
+        finalAvatarUrl = await uploadAvatarToStorage(currentUser.id, pendingAvatarBlob);
       }
 
       const chosenDept = departments.find((d) => d.id === selectedDeptId);
-      let resolvedDeptId: string | null = null;
-      if (selectedDeptId) {
-        resolvedDeptId = await resolveDepartmentUuid(
-          selectedDeptId || chosenDept?.code,
-          departments
-        );
+      let resolvedDeptId: string | null = currentUser.department_id;
+
+      if (canEditDepartment) {
+        resolvedDeptId = selectedDeptId
+          ? await resolveDepartmentUuid(selectedDeptId || chosenDept?.code, departments)
+          : null;
       }
 
-      const cleanedId = studentOrEmpId.trim().toUpperCase();
+      const updatePayload: Record<string, any> = {
+        full_name: trimmedName,
+        student_or_emp_id: cleanedId,
+        phone: trimmedPhone || null,
+        avatar_url: finalAvatarUrl,
+      };
+
+      if (canEditDepartment) {
+        updatePayload.department_id = resolvedDeptId;
+      }
 
       const { data: updatedRow, error: updateError } = await supabase
         .from('profiles')
-        .update({
-          full_name: fullName.trim(),
-          student_or_emp_id: cleanedId,
-          department_id: resolvedDeptId,
-          phone: phone.trim() || null,
-          avatar_url: finalAvatarUrl,
-        })
+        .update(updatePayload)
         .eq('id', currentUser.id)
         .select('*')
         .single();
@@ -356,16 +380,6 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
             `The ID "${cleanedId}" is already registered to another BAUST account. Please verify your ID or contact your department administrator.`
           );
         }
-        if (
-          updateError.code === '42501' ||
-          lowerMsg.includes('row-level security') ||
-          lowerMsg.includes('policy')
-        ) {
-          setRlsDeptBlocked(true);
-          throw new Error(
-            'Supabase RLS blocked updating your department. Run the updated profile policy SQL fix in your Supabase SQL Editor and click Save Changes again.'
-          );
-        }
         throw new Error(updateError.message || 'Failed to save profile changes.');
       }
 
@@ -373,7 +387,7 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
         throw new Error('Failed to save profile changes.');
       }
 
-      // Keep auth metadata synced silently in the background
+      // Sync non-privileged auth metadata silently in the background
       void supabase.auth.updateUser({
         data: {
           full_name: updatedRow.full_name,
@@ -381,6 +395,7 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
           department_id: updatedRow.department_id,
           department_code: chosenDept?.code || currentUser.department_code || null,
           phone: updatedRow.phone || '',
+          avatar_url: updatedRow.avatar_url || '',
         },
       });
 
@@ -392,8 +407,12 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
         full_name: updatedRow.full_name,
         student_or_emp_id: updatedRow.student_or_emp_id,
         department_id: updatedRow.department_id,
-        department_code: hydratedDept?.code || (updatedRow.department_id ? currentUser.department_code : undefined),
-        department_name: hydratedDept?.name || (updatedRow.department_id ? currentUser.department_name : undefined),
+        department_code:
+          hydratedDept?.code ||
+          (updatedRow.department_id ? currentUser.department_code : undefined),
+        department_name:
+          hydratedDept?.name ||
+          (updatedRow.department_id ? currentUser.department_name : undefined),
         phone: updatedRow.phone || '',
         avatar_url: updatedRow.avatar_url || '',
       };
@@ -403,13 +422,14 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
         setPreviewObjectUrl(null);
       }
       setPendingAvatarBlob(null);
+      setStudentOrEmpId(updatedUser.student_or_emp_id);
       setAvatarUrl(updatedUser.avatar_url);
-      setSuccessMessage('Profile updated successfully.');
+      setSuccessMessage(t('profile.success'));
       onProfileUpdated(updatedUser);
 
       setTimeout(() => {
         setSuccessMessage(null);
-      }, 3000);
+      }, 4000);
     } catch (err: any) {
       setErrorMessage(err.message || 'Error occurred while saving profile changes.');
     } finally {
@@ -451,11 +471,12 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
     <div className="fixed inset-0 z-60 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-xs overflow-y-auto">
       <div className="bg-white rounded-2xl shadow-2xl max-w-xl w-full border border-slate-200 overflow-hidden my-6 flex flex-col text-slate-800">
         {/* Header */}
-        <div className="bg-slate-900 text-white p-6 relative">
+        <div className="bg-slate-900 text-white p-5 sm:p-6 relative">
           <button
             type="button"
             onClick={onClose}
             className="absolute top-4 right-4 p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
+            aria-label="Close profile modal"
           >
             <X className="w-5 h-5" />
           </button>
@@ -467,7 +488,7 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base sm:text-lg font-bold tracking-tight text-white leading-tight">
-                  My Profile & Identity Settings
+                  {t('profile.modal_title')}
                 </h2>
                 <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded bg-emerald-950/90 text-emerald-300 border border-emerald-700/80">
                   {compactRoleDeptLabel}
@@ -478,14 +499,14 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
                   ? isStudent
                     ? `Student of ${displayDeptName}`
                     : `${isSuperAdmin ? 'Central Oversight' : 'Teacher / Admin'} · ${displayDeptName}`
-                  : 'BAUST Student & Personnel Profile Management'}
+                  : t('profile.modal_subtitle')}
               </p>
             </div>
           </div>
         </div>
 
         {/* Content Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-6 overflow-y-auto max-h-[75vh]">
+        <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-5 overflow-y-auto max-h-[75vh]">
           {successMessage && (
             <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -494,25 +515,9 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
           )}
 
           {errorMessage && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 space-y-2">
-              <div className="flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                <span>{errorMessage}</span>
-              </div>
-              {rlsDeptBlocked && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(PROFILE_DEPT_RLS_SQL);
-                    setCopiedRlsSql(true);
-                    setTimeout(() => setCopiedRlsSql(false), 2500);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-rose-300 text-rose-800 rounded-lg text-[11px] font-semibold hover:bg-rose-100 transition-colors"
-                >
-                  <Copy className="w-3 h-3" />
-                  <span>{copiedRlsSql ? 'Copied SQL Fix' : 'Copy SQL Fix'}</span>
-                </button>
-              )}
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <span>{errorMessage}</span>
             </div>
           )}
 
@@ -523,6 +528,7 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
                 <img
                   src={avatarUrl}
                   alt={fullName}
+                  onError={() => setAvatarUrl('')}
                   className="w-20 h-20 rounded-full object-cover border-2 border-emerald-600 shadow-md bg-white"
                 />
               ) : (
@@ -549,10 +555,10 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
             <div className="flex-1 text-center sm:text-left space-y-2">
               <div>
                 <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-                  Profile Photo (User Avatar)
+                  {t('profile.avatar_title')}
                 </h4>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Leave empty or upload your official photo (JPG, PNG, or WebP; 5 KB – 2 MB). Photos are resized and compressed automatically before storage.
+                  {t('profile.avatar_help')}
                 </p>
               </div>
 
@@ -572,7 +578,7 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
                   className="px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 hover:border-slate-400 text-slate-700 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors disabled:opacity-50"
                 >
                   <Upload className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>{compressing ? 'Compressing...' : 'Select Photo'}</span>
+                  <span>{compressing ? t('profile.compressing') : t('profile.upload_photo')}</span>
                 </button>
 
                 {avatarUrl && (
@@ -583,7 +589,7 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
                     className="px-3 py-1.5 text-xs font-semibold bg-white border border-rose-200 hover:border-rose-300 text-rose-600 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors"
                   >
                     <Trash2 className="w-3.5 h-3.5 text-rose-500" />
-                    <span>Remove Photo</span>
+                    <span>{t('profile.remove_photo')}</span>
                   </button>
                 )}
               </div>
@@ -595,7 +601,7 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
               <span className="text-[10px] text-slate-400 uppercase font-semibold flex items-center gap-1">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                Assigned Role
+                {t('profile.role')}
               </span>
               <span
                 className={`inline-block px-2 py-0.5 rounded text-[11px] font-bold border ${roleInfo.classes}`}
@@ -624,7 +630,7 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
             <div>
               <label className="text-slate-700 font-bold mb-1.5 flex items-center gap-1.5">
                 <User className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Full Name *</span>
+                <span>{t('profile.full_name')}</span>
               </label>
               <input
                 type="text"
@@ -639,7 +645,7 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
             <div>
               <label className="text-slate-700 font-bold mb-1.5 flex items-center gap-1.5">
                 <CreditCard className="w-3.5 h-3.5 text-emerald-600" />
-                <span>{isStudent ? 'Student ID *' : 'Teacher / Employee ID *'}</span>
+                <span>{isStudent ? t('profile.id_label') : t('profile.emp_id_label')}</span>
               </label>
               <input
                 type="text"
@@ -657,32 +663,43 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
                   <Building2 className="w-3.5 h-3.5 text-emerald-600" />
                   <span>
                     {isStudent
-                      ? 'Department *'
+                      ? t('profile.department')
                       : isSuperAdmin
                       ? 'Department (Optional for Super Admin)'
-                      : 'Department / Office *'}
+                      : 'Assigned Department / Office'}
                   </span>
                 </label>
-                <select
-                  value={selectedDeptId}
-                  onChange={(e) => setSelectedDeptId(e.target.value)}
-                  required={!isSuperAdmin}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium text-slate-800 text-xs transition-colors"
-                >
-                  <option value="">-- Select Department or Office --</option>
-                  {departments.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {formatDepartmentDisplayName(d)}
-                    </option>
-                  ))}
-                </select>
+                {canEditDepartment ? (
+                  <select
+                    value={selectedDeptId}
+                    onChange={(e) => setSelectedDeptId(e.target.value)}
+                    required={!isSuperAdmin}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium text-slate-800 text-xs transition-colors"
+                  >
+                    <option value="">-- Select Department or Office --</option>
+                    {departments.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {formatDepartmentDisplayName(d)}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="w-full px-3 py-2 bg-slate-100 border border-slate-200 rounded-xl text-slate-600 text-xs flex items-center justify-between gap-2">
+                    <span className="truncate font-medium">
+                      {displayDeptName || currentUser.department_code || 'Assigned Wing'}
+                    </span>
+                    <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                      Locked by Admin
+                    </span>
+                  </div>
+                )}
               </div>
             )}
 
             <div>
               <label className="text-slate-700 font-bold mb-1.5 flex items-center gap-1.5">
                 <Phone className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Contact Number</span>
+                <span>{t('profile.phone_label')}</span>
               </label>
               <input
                 type="tel"
@@ -696,7 +713,7 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
             <div>
               <label className="text-slate-700 font-bold mb-1.5 flex items-center gap-1.5">
                 <Mail className="w-3.5 h-3.5 text-slate-400" />
-                <span>Institutional Email (Read-Only)</span>
+                <span>{t('profile.email_label')}</span>
               </label>
               <input
                 type="email"
@@ -715,7 +732,7 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
               disabled={loading}
               className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors"
             >
-              Cancel
+              {t('profile.cancel')}
             </button>
 
             <button
@@ -726,12 +743,12 @@ export const BAUSTProfileModal: React.FC<BAUSTProfileModalProps> = ({
               {loading ? (
                 <>
                   <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  <span>Saving...</span>
+                  <span>{t('profile.saving')}</span>
                 </>
               ) : (
                 <>
                   <Save className="w-3.5 h-3.5" />
-                  <span>Save Changes</span>
+                  <span>{t('profile.save_changes')}</span>
                 </>
               )}
             </button>

@@ -22,6 +22,7 @@ import {
   ComplaintStatus,
   UserProfile,
   BAUSTDepartment,
+  formatTicketSubject,
 } from '../types/index.ts';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { BAUSTForwardModal } from './BAUSTForwardModal.tsx';
@@ -361,12 +362,23 @@ export const BAUSTComplaintDetailModal: React.FC<BAUSTComplaintDetailModalProps>
           throw new Error(error.message);
         }
 
-        // Fallback when supabase/fixes.sql RPC hasn't been executed yet:
+        // Fallback when RPC hasn't been executed yet:
         // RLS policy on public.complaints still strictly enforces department/admin isolation.
         const prevStatus = complaint.status;
+        const nowIso = new Date().toISOString();
+        const nextResolvedAt =
+          targetStatus === 'resolved' || targetStatus === 'closed'
+            ? complaint.resolved_at || nowIso
+            : targetStatus === 'reopened'
+            ? null
+            : complaint.resolved_at || null;
         const { error: updateErr } = await supabase
           .from('complaints')
-          .update({ status: targetStatus, updated_at: new Date().toISOString() })
+          .update({
+            status: targetStatus,
+            resolved_at: nextResolvedAt,
+            updated_at: nowIso,
+          })
           .eq('id', complaint.id);
 
         if (updateErr) {
@@ -467,7 +479,7 @@ export const BAUSTComplaintDetailModal: React.FC<BAUSTComplaintDetailModalProps>
       const prevStatus = complaint.status;
       const { error } = await supabase
         .from('complaints')
-        .update({ status: 'reopened' })
+        .update({ status: 'reopened', resolved_at: null })
         .eq('id', complaint.id);
 
       if (error) throw error;
@@ -642,7 +654,7 @@ export const BAUSTComplaintDetailModal: React.FC<BAUSTComplaintDetailModalProps>
             <div className="space-y-6">
               <div>
                 <h2 className="text-xl font-bold text-slate-900 tracking-tight leading-snug">
-                  {complaint.subject}
+                  {formatTicketSubject(complaint.subject)}
                 </h2>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-2">
                   <span className="font-bold text-emerald-800">{complaint.department_name}</span>
@@ -727,12 +739,36 @@ export const BAUSTComplaintDetailModal: React.FC<BAUSTComplaintDetailModalProps>
                 </div>
 
                 <div>
-                  <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
-                    SLA Deadline
-                  </span>
-                  <div className="mt-1 font-mono text-slate-800 font-medium">
-                    {complaint.deadline ? new Date(complaint.deadline).toLocaleString() : 'Standard 48h'}
-                  </div>
+                  {complaint.status === 'resolved' || complaint.status === 'closed' ? (
+                    <>
+                      <span className="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider block">
+                        {complaint.status === 'closed' ? 'Closed At' : 'Resolved At'}
+                      </span>
+                      <div className="mt-1 font-mono text-emerald-800 font-semibold flex items-center gap-1.5">
+                        <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>
+                          {new Date(
+                            complaint.resolved_at ||
+                              complaint.history
+                                ?.slice()
+                                .reverse()
+                                .find((h) => h.to_status === 'resolved' || h.to_status === 'closed')
+                                ?.created_at ||
+                              complaint.updated_at
+                          ).toLocaleString()}
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
+                        SLA Deadline
+                      </span>
+                      <div className="mt-1 font-mono text-slate-800 font-medium">
+                        {complaint.deadline ? new Date(complaint.deadline).toLocaleString() : 'Standard 48h'}
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
 

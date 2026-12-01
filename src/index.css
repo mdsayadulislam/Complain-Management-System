@@ -8,6 +8,10 @@
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
 
+  html {
+    scroll-padding-top: 5.5rem;
+  }
+
   body {
     font-family: var(--font-sans);
     letter-spacing: -0.011em;

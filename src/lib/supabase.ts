@@ -153,8 +153,7 @@ export async function ensureAuthenticatedProfile(
     if (error.code === '42P17') {
       return {
         profile: null,
-        error:
-          'Database RLS policy recursion detected on public.profiles (42P17). Please run the latest supabase/fixes.sql in your Supabase SQL Editor.',
+        error: 'Unable to verify user profile permissions. Please contact ICT support.',
       };
     }
     if (
@@ -165,8 +164,7 @@ export async function ensureAuthenticatedProfile(
     ) {
       return {
         profile: null,
-        error:
-          'Supabase database tables are not initialized yet (missing public.profiles). Open your Supabase Dashboard -> SQL Editor, run supabase/schema.sql followed by supabase/fixes.sql, then click Retry.',
+        error: 'User profile service is temporarily unavailable. Please try again shortly or contact ICT support.',
       };
     }
     return {
@@ -181,12 +179,8 @@ export async function ensureAuthenticatedProfile(
   if (!profileRow) {
     const meta = (authUser.user_metadata || {}) as Record<string, any>;
     const isAnonymousUser = Boolean((authUser as { is_anonymous?: boolean }).is_anonymous) || !authUser.email;
-    const rawRole = String(meta.role || 'student');
-    const safeRole: UserRole = (
-      ['student', 'office_head', 'dept_admin', 'staff', 'officer'].includes(rawRole)
-        ? rawRole
-        : 'student'
-    ) as UserRole;
+    // Security: public self-provisioning always defaults to 'student'; elevated roles must be assigned by Super Admin in DB
+    const safeRole: UserRole = 'student';
     const rawDeptId = typeof meta.department_id === 'string' ? meta.department_id : null;
     let safeDeptId = isValidUuid(rawDeptId) ? rawDeptId : null;
     if (!safeDeptId) {
@@ -270,7 +264,7 @@ export async function ensureAuthenticatedProfile(
         profile: null,
         error:
           insertError?.message ||
-          'Profile record missing and auto-creation failed. Ensure supabase/fixes.sql has been executed.',
+          'Profile record could not be initialized. Please contact ICT support.',
       };
     }
 

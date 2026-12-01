@@ -15,6 +15,7 @@ import {
   UploadedAttachment,
   UserProfile,
   formatDepartmentDisplayName,
+  formatTicketSubject,
 } from '../types/index.ts';
 import {
   supabase,
@@ -192,7 +193,7 @@ export const BAUSTSubmitModal: React.FC<BAUSTSubmitModalProps> = ({
       const resolvedDeptId = await resolveDepartmentUuid(selectedDeptId, departments);
       if (!resolvedDeptId) {
         throw new Error(
-          `Target department "${selectedDept?.code || selectedDeptId}" was not found in your Supabase "departments" table. Please run supabase/schema.sql in Supabase SQL Editor.`
+          `Target department "${selectedDept?.code || selectedDeptId}" is currently unavailable. Please contact ICT support.`
         );
       }
 
@@ -211,7 +212,7 @@ export const BAUSTSubmitModal: React.FC<BAUSTSubmitModalProps> = ({
           user_id: currentUser.id,
           department_id: resolvedDeptId,
           category: category.trim(),
-          subject: subject.trim(),
+          subject: formatTicketSubject(subject),
           description: description.trim(),
           priority: effectivePriority,
           is_sos: isSosEnabled,

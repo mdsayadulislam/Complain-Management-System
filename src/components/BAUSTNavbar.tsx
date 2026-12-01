@@ -1,8 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
-  Code2,
   ChevronDown,
   LogIn,
   LogOut,
@@ -11,6 +10,7 @@ import {
   Globe,
   MoreVertical,
   X,
+  CheckCheck,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { UserProfile, ComplaintNotification } from '../types/index.ts';
@@ -22,6 +22,7 @@ interface BAUSTNavbarProps {
   onOpenProfileModal: () => void;
   notifications: ComplaintNotification[];
   onMarkNotificationRead: (id: string) => void;
+  onMarkAllNotificationsRead?: () => void;
   onSelectComplaintFromNotif: (complaintId: string) => void;
 }
 
@@ -32,6 +33,7 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
   onOpenProfileModal,
   notifications,
   onMarkNotificationRead,
+  onMarkAllNotificationsRead,
   onSelectComplaintFromNotif,
 }) => {
   const { t, i18n } = useTranslation();
@@ -41,8 +43,35 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
   const [showUserDropdown, setShowUserDropdown] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  const notifRef = useRef<HTMLDivElement>(null);
+  const userMenuRef = useRef<HTMLDivElement>(null);
+
   const currentLanguage = i18n.language || 'en';
-  const isLoginPage = location.pathname === '/' || location.pathname === '/login';
+  const isLoginPage = location.pathname === '/login' || (!currentUser && location.pathname === '/');
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setShowNotifDropdown(false);
+      }
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setShowUserDropdown(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowNotifDropdown(false);
+        setShowUserDropdown(false);
+        setMobileMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
 
   const toggleLanguage = () => {
     const nextLang = currentLanguage === 'en' ? 'bn' : 'en';
@@ -73,23 +102,20 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
       }sticky top-0 z-40 bg-slate-900 border-b border-slate-800 text-white shadow-md`}
     >
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-14 sm:h-16 gap-2 sm:gap-4">
-          {/* Brand Logo: Hidden on mobile ONLY in login form; always visible on dashboard */}
-          <div
-            className={`items-center gap-2.5 min-w-0 ${
-              isLoginPage ? 'hidden md:flex' : 'flex'
-            }`}
-          >
+        <div className="flex items-center justify-between h-14 sm:h-16 gap-2 sm:gap-3 lg:gap-4">
+          {/* Brand Logo with overflow-safe truncation */}
+          <div className="flex items-center gap-2 min-w-0 flex-1 lg:flex-initial lg:max-w-[260px] xl:max-w-[340px]">
             <Link
               to={currentUser ? '/' : '/login'}
-              className="text-left flex items-center gap-2 sm:gap-2.5 focus:outline-none group min-w-0"
+              className="text-left flex items-center gap-2 sm:gap-2.5 focus:outline-none group min-w-0 w-full"
+              title={t('nav.brand_title')}
             >
               <div className="w-8 h-8 sm:w-9 sm:h-9 rounded bg-emerald-700 flex items-center justify-center font-bold text-white tracking-wider text-[10px] sm:text-xs shadow-sm border border-emerald-500 group-hover:bg-emerald-600 transition-colors shrink-0">
                 BAUST
               </div>
-              <div className="min-w-0">
-                <span className="text-xs sm:text-base font-bold tracking-tight text-white block leading-tight truncate">
-                  <span className="sm:hidden">BAUST Grievance Portal</span>
+              <div className="min-w-0 flex-1 overflow-hidden">
+                <span className="text-xs sm:text-sm font-bold tracking-tight text-white block leading-tight truncate">
+                  <span className="sm:hidden">{t('nav.brand_short')}</span>
                   <span className="hidden sm:inline">{t('nav.brand_title')}</span>
                 </span>
                 <span className="hidden sm:block text-[10px] text-emerald-400 font-medium tracking-wide uppercase truncate">
@@ -100,11 +126,11 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
           </div>
 
           {/* Desktop Navigation Links */}
-          <nav className="hidden lg:flex items-center gap-5 text-xs font-semibold uppercase tracking-wider text-slate-300">
+          <nav className="hidden lg:flex items-center gap-4 xl:gap-5 text-xs font-semibold uppercase tracking-wider text-slate-300 shrink-0">
             {currentUser && (
               <Link
                 to="/student"
-                className={`py-1.5 border-b-2 transition-colors ${
+                className={`py-1.5 border-b-2 transition-colors whitespace-nowrap ${
                   isActive('/student') || (location.pathname === '/' && !isStaffOrAdmin)
                     ? 'border-emerald-500 text-white'
                     : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -117,7 +143,7 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
             {isStaffOrAdmin && (
               <Link
                 to="/triage"
-                className={`py-1.5 border-b-2 transition-colors flex items-center gap-1.5 ${
+                className={`py-1.5 border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap ${
                   isActive('/triage') || (location.pathname === '/' && isStaffOrAdmin)
                     ? 'border-emerald-500 text-white'
                     : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -134,7 +160,7 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
 
             <Link
               to="/track"
-              className={`py-1.5 border-b-2 transition-colors ${
+              className={`py-1.5 border-b-2 transition-colors whitespace-nowrap ${
                 isActive('/track')
                   ? 'border-emerald-500 text-white'
                   : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -146,7 +172,7 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
             {isStaffOrAdmin && (
               <Link
                 to="/analytics"
-                className={`py-1.5 border-b-2 transition-colors ${
+                className={`py-1.5 border-b-2 transition-colors whitespace-nowrap ${
                   isActive('/analytics')
                     ? 'border-emerald-500 text-white'
                     : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -159,7 +185,7 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
             {currentUser?.role === 'super_admin' && (
               <Link
                 to="/audit"
-                className={`py-1.5 border-b-2 transition-colors ${
+                className={`py-1.5 border-b-2 transition-colors whitespace-nowrap ${
                   isActive('/audit')
                     ? 'border-emerald-500 text-white'
                     : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -168,32 +194,18 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
                 {t('nav.audit_logs')}
               </Link>
             )}
-
-            {currentUser?.role === 'super_admin' && (
-              <Link
-                to="/architecture"
-                className={`py-1.5 border-b-2 transition-colors flex items-center gap-1 ${
-                  isActive('/architecture')
-                    ? 'border-emerald-500 text-white'
-                    : 'border-transparent text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Code2 className="w-3.5 h-3.5" />
-                <span>{t('nav.rls_policies')}</span>
-              </Link>
-            )}
           </nav>
 
           {/* Right Side Actions + Mobile Three-Dot Menu */}
-          <div className="flex items-center gap-2 shrink-0 ml-auto">
+          <div className="flex items-center gap-2 shrink-0">
             {/* Desktop Language Toggle */}
             <button
               type="button"
               onClick={toggleLanguage}
-              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 transition-colors shadow-xs"
+              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 transition-colors shadow-xs whitespace-nowrap"
               title="Toggle language"
             >
-              <Globe className="w-3.5 h-3.5 text-emerald-400" />
+              <Globe className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               <span className="font-mono text-[11px] font-bold">
                 {currentLanguage === 'en' ? 'বাংলা' : 'English'}
               </span>
@@ -201,7 +213,7 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
 
             {/* Notifications Bell */}
             {currentUser && (
-              <div className="relative">
+              <div className="relative" ref={notifRef}>
                 <button
                   type="button"
                   onClick={() => {
@@ -214,29 +226,42 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
                 >
                   <Bell className="w-4 h-4" />
                   {unreadCount > 0 && (
-                    <span className="absolute top-1.5 right-1.5 flex h-2 w-2">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500"></span>
+                    <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 flex items-center justify-center rounded-full bg-rose-500 text-[9px] font-bold text-white shadow-xs">
+                      {unreadCount > 9 ? '9+' : unreadCount}
                     </span>
                   )}
                 </button>
 
                 {showNotifDropdown && (
                   <div className="absolute right-0 mt-2 w-72 sm:w-80 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl py-2 z-50 text-slate-200">
-                    <div className="px-3 py-1.5 border-b border-slate-800 flex items-center justify-between text-xs">
-                      <span className="font-semibold text-slate-100 uppercase tracking-wider text-[11px]">
-                        {t('nav.realtime_alerts')}
-                      </span>
-                      <span className="text-slate-400 font-mono text-[11px]">{unreadCount}</span>
+                    <div className="px-3 py-1.5 border-b border-slate-800 flex items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-semibold text-slate-100 uppercase tracking-wider text-[11px]">
+                          {t('nav.realtime_alerts')}
+                        </span>
+                        <span className="px-1.5 py-0.2 rounded-full bg-slate-800 text-emerald-400 font-mono text-[10px]">
+                          {unreadCount}
+                        </span>
+                      </div>
+                      {unreadCount > 0 && onMarkAllNotificationsRead && (
+                        <button
+                          type="button"
+                          onClick={onMarkAllNotificationsRead}
+                          className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-400 hover:text-emerald-300 transition-colors"
+                        >
+                          <CheckCheck className="w-3 h-3" />
+                          <span>{t('nav.mark_all_read')}</span>
+                        </button>
+                      )}
                     </div>
 
-                    <div className="max-h-72 overflow-y-auto divide-y divide-slate-800/60">
+                    <div className="max-h-80 overflow-y-auto divide-y divide-slate-800/60">
                       {notifications.length === 0 ? (
-                        <div className="px-4 py-6 text-center text-xs text-slate-500">
+                        <div className="px-4 py-6 text-center text-xs text-slate-400">
                           {t('nav.no_notifications')}
                         </div>
                       ) : (
-                        notifications.slice(0, 8).map((notif) => (
+                        notifications.slice(0, 12).map((notif) => (
                           <div
                             key={notif.id}
                             onClick={() => {
@@ -246,17 +271,43 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
                                 setShowNotifDropdown(false);
                               }
                             }}
-                            className={`p-3 text-xs hover:bg-slate-800 cursor-pointer transition-colors ${
-                              !notif.is_read ? 'bg-slate-800/50' : ''
+                            className={`p-3 text-xs hover:bg-slate-800 cursor-pointer transition-colors flex items-start gap-2.5 ${
+                              !notif.is_read ? 'bg-slate-800/60' : ''
                             }`}
                           >
-                            <p className="text-slate-200 font-medium leading-snug">{notif.text}</p>
-                            <span className="text-[10px] text-slate-400 font-mono mt-1 block">
-                              {new Date(notif.created_at).toLocaleTimeString([], {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
-                            </span>
+                            <span
+                              className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${
+                                !notif.is_read
+                                  ? notif.type === 'sos_alert'
+                                    ? 'bg-rose-500'
+                                    : 'bg-emerald-400'
+                                  : 'bg-slate-700'
+                              }`}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p
+                                className={`leading-snug ${
+                                  !notif.is_read
+                                    ? 'text-white font-semibold'
+                                    : 'text-slate-300 font-normal'
+                                }`}
+                              >
+                                {notif.text}
+                              </p>
+                              <div className="flex items-center justify-between gap-2 mt-1">
+                                <span className="text-[10px] uppercase tracking-wider font-mono text-emerald-400/90">
+                                  {notif.type.replace('_', ' ')}
+                                </span>
+                                <span className="text-[10px] text-slate-400 font-mono">
+                                  {new Date(notif.created_at).toLocaleString([], {
+                                    month: 'short',
+                                    day: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </span>
+                              </div>
+                            </div>
                           </div>
                         ))
                       )}
@@ -268,7 +319,7 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
 
             {/* Desktop User Profile / Auth Buttons */}
             {currentUser ? (
-              <div className="relative hidden lg:block">
+              <div className="relative hidden lg:block" ref={userMenuRef}>
                 <button
                   type="button"
                   onClick={() => {
@@ -281,10 +332,10 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
                     <img
                       src={currentUser.avatar_url}
                       alt={currentUser.full_name}
-                      className="w-5 h-5 rounded-full object-cover border border-emerald-500"
+                      className="w-5 h-5 rounded-full object-cover border border-emerald-500 shrink-0"
                     />
                   ) : (
-                    <div className="w-5 h-5 rounded-full bg-emerald-800 text-emerald-300 flex items-center justify-center font-bold text-[10px]">
+                    <div className="w-5 h-5 rounded-full bg-emerald-800 text-emerald-300 flex items-center justify-center font-bold text-[10px] shrink-0">
                       {currentUser.full_name
                         .split(/\s+/)
                         .slice(0, 2)
@@ -293,7 +344,7 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
                         .toUpperCase()}
                     </div>
                   )}
-                  <div className="text-left leading-tight max-w-[120px] truncate">
+                  <div className="text-left leading-tight max-w-[110px] truncate">
                     <span className="font-semibold block truncate">
                       {currentUser.full_name.split(' ')[0]}
                     </span>
@@ -393,7 +444,7 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
                       onOpenAuthModal('login');
                     }
                   }}
-                  className="px-3 py-1.5 text-xs font-semibold text-slate-200 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg flex items-center gap-1.5 transition-colors"
+                  className="px-3 py-1.5 text-xs font-semibold text-slate-200 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg flex items-center gap-1.5 transition-colors whitespace-nowrap"
                 >
                   <LogIn className="w-3.5 h-3.5 text-emerald-400" />
                   <span>{t('nav.sign_in')}</span>
@@ -408,7 +459,7 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
                       onOpenAuthModal('register');
                     }
                   }}
-                  className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg flex items-center gap-1.5 transition-colors shadow-xs"
+                  className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg flex items-center gap-1.5 transition-colors shadow-xs whitespace-nowrap"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
                   <span>{t('nav.register')}</span>
@@ -416,7 +467,7 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
               </div>
             )}
 
-            {/* Mobile Three-Dot Menu Button (Dashboard / non-login routes only, < lg) */}
+            {/* Mobile Three-Dot Menu Button (< lg) */}
             {!isLoginPage && (
               <button
                 type="button"
@@ -427,7 +478,7 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
                 }}
                 aria-label="Toggle mobile menu"
                 aria-expanded={mobileMenuOpen}
-                className="lg:hidden p-2 text-slate-200 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg transition-colors focus:outline-none"
+                className="lg:hidden p-2 text-slate-200 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg transition-colors focus:outline-none shrink-0"
               >
                 {mobileMenuOpen ? (
                   <X className="w-5 h-5" />
@@ -440,7 +491,7 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
         </div>
       </div>
 
-      {/* Mobile Three-Dot Menu Bar Drawer (Dashboard / non-login routes only) */}
+      {/* Mobile Three-Dot Menu Bar Drawer */}
       {!isLoginPage && mobileMenuOpen && (
         <div className="lg:hidden border-t border-slate-800 bg-slate-900/95 backdrop-blur-xs px-4 py-4 space-y-4 shadow-2xl">
           {/* Authenticated User Card */}
@@ -569,21 +620,6 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
                 }`}
               >
                 {t('nav.audit_logs')}
-              </Link>
-            )}
-
-            {currentUser?.role === 'super_admin' && (
-              <Link
-                to="/architecture"
-                onClick={closeMobileMenu}
-                className={`px-3 py-2.5 rounded-lg transition-colors flex items-center gap-2 ${
-                  isActive('/architecture')
-                    ? 'bg-emerald-800/60 text-white border border-emerald-600/50'
-                    : 'text-slate-300 hover:bg-slate-800'
-                }`}
-              >
-                <Code2 className="w-3.5 h-3.5" />
-                <span>{t('nav.rls_policies')}</span>
               </Link>
             )}
           </nav>

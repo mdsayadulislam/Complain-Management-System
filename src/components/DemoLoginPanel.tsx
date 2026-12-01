@@ -10,6 +10,7 @@ import {
   KeyRound,
   ShieldCheck,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import {
   DemoAccount,
   DemoCategory,
@@ -30,6 +31,7 @@ export const DemoLoginPanel: React.FC<DemoLoginPanelProps> = ({
   selectedAccountEmail = null,
   defaultOpen = false,
 }) => {
+  const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(defaultOpen);
   const [activeCategoryId, setActiveCategoryId] = useState<DemoCategory['id']>('students');
   const [submittingEmail, setSubmittingEmail] = useState<string | null>(null);
@@ -80,21 +82,21 @@ export const DemoLoginPanel: React.FC<DemoLoginPanelProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-xs font-bold text-slate-900 group-hover:text-emerald-950">
-                Demo Accounts & Quick Login
+                {t('auth.demo_title')}
               </span>
               <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
-                12 Roles
+                {t('auth.demo_roles_badge')}
               </span>
             </div>
             <p className="text-[11px] text-slate-500 truncate">
-              One-click instant login for evaluators & testers
+              {t('auth.demo_subtitle')}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 pl-2 text-slate-400 group-hover:text-emerald-700 shrink-0">
           <span className="text-[11px] font-semibold hidden sm:inline">
-            {isOpen ? 'Hide Panel' : 'Quick Fill'}
+            {isOpen ? t('auth.demo_hide') : t('auth.demo_show')}
           </span>
           <ChevronDown
             className={`w-4 h-4 transition-transform duration-200 ${isOpen ? 'rotate-180 text-emerald-700' : ''}`}
@@ -109,7 +111,7 @@ export const DemoLoginPanel: React.FC<DemoLoginPanelProps> = ({
           <div className="flex items-center justify-between text-[11px] text-slate-600 px-0.5">
             <div className="flex items-center gap-1.5 text-emerald-800 font-medium">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Select any demo account below to auto-fill & login instantly.</span>
+              <span>{t('auth.demo_helper')}</span>
             </div>
             <div className="hidden sm:flex items-center gap-1 text-[10px] text-slate-500 font-mono bg-white px-2 py-0.5 rounded-md border border-slate-200">
               <KeyRound className="w-3 h-3 text-slate-400" />

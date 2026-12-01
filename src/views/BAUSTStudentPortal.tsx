@@ -6,7 +6,7 @@ import {
   ArrowRight,
   FileText,
 } from 'lucide-react';
-import { Complaint, UserProfile } from '../types/index.ts';
+import { Complaint, UserProfile, formatTicketSubject } from '../types/index.ts';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { BAUSTComplaintStatsChart } from '../components/BAUSTComplaintStatsChart.tsx';
 
@@ -270,72 +270,83 @@ export const BAUSTStudentPortal: React.FC<BAUSTStudentPortalProps> = ({
             </button>
           </div>
         ) : (
-          filtered.map((c) => (
-            <div
-              key={c.id}
-              onClick={() => onSelectComplaint(c.id)}
-              className="p-4 sm:p-5 bg-white border border-slate-200 hover:border-emerald-600 rounded-xl cursor-pointer transition-all hover:shadow-xs group"
-            >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-xs font-bold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded border border-emerald-200">
-                    {c.tracking_id}
-                  </span>
-
-                  <span className="text-xs font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded border border-slate-200 uppercase">
-                    Target: {c.department_code}
-                  </span>
-
-                  {c.is_sos && (
-                    <span className="text-[10px] font-bold text-rose-700 bg-rose-100 px-2 py-0.5 rounded uppercase tracking-wide">
-                      SOS Incident
+          filtered.map((c) => {
+            const isCompleted = c.status === 'resolved' || c.status === 'closed';
+            return (
+              <div
+                key={c.id}
+                onClick={() => onSelectComplaint(c.id)}
+                className="scroll-mt-24 p-4 sm:p-5 bg-white border border-slate-200 hover:border-emerald-600 rounded-xl cursor-pointer transition-all hover:shadow-xs group"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs font-bold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded border border-emerald-200">
+                      {c.tracking_id}
                     </span>
-                  )}
 
-                  {c.is_anonymous && (
-                    <span className="text-[10px] font-medium text-slate-600 bg-slate-100 px-2 py-0.5 rounded flex items-center gap-1">
-                      <Shield className="w-3 h-3 text-emerald-700" />
-                      Anonymous
+                    <span className="text-xs font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded border border-slate-200 uppercase">
+                      Target: {c.department_code}
                     </span>
-                  )}
+
+                    {c.is_sos && (
+                      <span className="text-[10px] font-bold text-rose-700 bg-rose-100 px-2 py-0.5 rounded uppercase tracking-wide">
+                        SOS Incident
+                      </span>
+                    )}
+
+                    {c.is_anonymous && (
+                      <span className="text-[10px] font-medium text-slate-600 bg-slate-100 px-2 py-0.5 rounded flex items-center gap-1">
+                        <Shield className="w-3 h-3 text-emerald-700" />
+                        Anonymous
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <span
+                      className={`text-xs font-medium px-2.5 py-0.5 rounded capitalize ${
+                        isCompleted
+                          ? 'text-emerald-800 bg-emerald-50 border border-emerald-200'
+                          : c.status === 'in_progress'
+                          ? 'text-amber-800 bg-amber-50 border border-amber-200'
+                          : 'text-blue-800 bg-blue-50 border border-blue-200'
+                      }`}
+                    >
+                      {c.status.replace('_', ' ')}
+                    </span>
+                    <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-700 transition-colors" />
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-3">
-                  <span
-                    className={`text-xs font-medium px-2.5 py-0.5 rounded capitalize ${
-                      c.status === 'resolved' || c.status === 'closed'
-                        ? 'text-emerald-800 bg-emerald-50 border border-emerald-200'
-                        : c.status === 'in_progress'
-                        ? 'text-amber-800 bg-amber-50 border border-amber-200'
-                        : 'text-blue-800 bg-blue-50 border border-blue-200'
-                    }`}
-                  >
-                    {c.status.replace('_', ' ')}
-                  </span>
-                  <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-700 transition-colors" />
+                <div className="mt-3">
+                  <h3 className="text-base font-bold text-slate-900 group-hover:text-emerald-700 transition-colors">
+                    {formatTicketSubject(c.subject)}
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-1 line-clamp-2 leading-relaxed">
+                    {c.description}
+                  </p>
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500 pt-2.5 border-t border-slate-100">
+                  <span className="font-semibold text-slate-800">{c.department_name}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{c.category}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="capitalize">Priority: {c.priority}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Submitted {new Date(c.created_at).toLocaleDateString()}</span>
+                  {isCompleted && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-medium text-emerald-700">
+                        Resolved {new Date(c.resolved_at || c.updated_at).toLocaleDateString()}
+                      </span>
+                    </>
+                  )}
                 </div>
               </div>
-
-              <div className="mt-3">
-                <h3 className="text-base font-bold text-slate-900 group-hover:text-emerald-700 transition-colors">
-                  {c.subject}
-                </h3>
-                <p className="text-xs text-slate-600 mt-1 line-clamp-2 leading-relaxed">
-                  {c.description}
-                </p>
-              </div>
-
-              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500 pt-2.5 border-t border-slate-100">
-                <span className="font-semibold text-slate-800">{c.department_name}</span>
-                <span aria-hidden="true">·</span>
-                <span>{c.category}</span>
-                <span aria-hidden="true">·</span>
-                <span className="capitalize">Priority: {c.priority}</span>
-                <span aria-hidden="true">·</span>
-                <span>Submitted {new Date(c.created_at).toLocaleDateString()}</span>
-              </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 

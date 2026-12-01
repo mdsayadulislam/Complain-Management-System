@@ -1,6 +1,6 @@
 import React from 'react';
 import { AlertTriangle, ArrowRight } from 'lucide-react';
-import { Complaint } from '../types/index.ts';
+import { Complaint, formatTicketSubject } from '../types/index.ts';
 
 interface BAUSTSOSBannerProps {
   sosComplaint: Complaint | null;
@@ -32,7 +32,9 @@ export const BAUSTSOSBanner: React.FC<BAUSTSOSBannerProps> = ({
               Routed to: {sosComplaint.department_code}
             </span>
             <span className="hidden sm:inline text-rose-400">·</span>
-            <span className="font-medium text-rose-100 truncate max-w-md">{sosComplaint.subject}</span>
+            <span className="font-medium text-rose-100 truncate max-w-md">
+              {formatTicketSubject(sosComplaint.subject)}
+            </span>
           </div>
         </div>
 

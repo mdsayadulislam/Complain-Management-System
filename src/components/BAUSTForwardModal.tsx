@@ -4,10 +4,15 @@ import {
   ArrowRightLeft,
   AlertTriangle,
   Send,
-  Copy,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { BAUSTDepartment, Complaint, UserProfile, formatDepartmentDisplayName } from '../types/index.ts';
+import {
+  BAUSTDepartment,
+  Complaint,
+  UserProfile,
+  formatDepartmentDisplayName,
+  formatTicketSubject,
+} from '../types/index.ts';
 import { supabase, isSupabaseConfigured, resolveDepartmentUuid } from '../lib/supabase.ts';
 
 interface BAUSTForwardModalProps {
@@ -32,29 +37,23 @@ export const BAUSTForwardModal: React.FC<BAUSTForwardModalProps> = ({
   const [reason, setReason] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const [rlsSqlNeeded, setRlsSqlNeeded] = useState<boolean>(false);
-  const [copiedRlsSql, setCopiedRlsSql] = useState<boolean>(false);
 
   useEffect(() => {
     if (isOpen) {
       setTargetDeptId('');
       setReason('');
       setError(null);
-      setRlsSqlNeeded(false);
     }
   }, [isOpen, complaint?.id]);
 
   if (!isOpen || !complaint) return null;
 
-  const forwardRlsFixSql = `DO $$ DECLARE pol RECORD; BEGIN FOR pol IN SELECT policyname FROM pg_policies WHERE schemaname = 'public' AND tablename = 'complaints' LOOP EXECUTE FORMAT('DROP POLICY IF EXISTS %I ON public.complaints', pol.policyname); END LOOP; END $$;
-CREATE POLICY "Student can view own complaints" ON public.complaints FOR SELECT TO authenticated USING (user_id = auth.uid());
-CREATE POLICY "Department staff and office heads can view department complaints" ON public.complaints FOR SELECT TO authenticated USING (EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('office_head', 'dept_admin', 'staff', 'officer') AND (p.department_id = complaints.department_id OR p.department_id = complaints.forwarded_from_department_id)));
-CREATE POLICY "Super admins can view all department complaints" ON public.complaints FOR SELECT TO authenticated USING (public.is_super_admin());
-CREATE POLICY "Authenticated users can submit complaints" ON public.complaints FOR INSERT TO authenticated WITH CHECK (user_id = auth.uid() AND EXISTS (SELECT 1 FROM public.departments d WHERE d.id = department_id AND d.is_active = TRUE));
-CREATE POLICY "Department authorities can update or forward current department complaints" ON public.complaints FOR UPDATE TO authenticated USING (EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND (p.role = 'super_admin' OR (p.role IN ('office_head', 'dept_admin', 'staff', 'officer') AND p.department_id = complaints.department_id)))) WITH CHECK (EXISTS (SELECT 1 FROM public.departments d WHERE d.id = department_id AND d.is_active = TRUE));
-NOTIFY pgrst, 'reload schema';`;
-
-  const eligibleDepartments = departments.filter((d) => d.id !== complaint.department_id);
+  const eligibleDepartments = departments.filter(
+    (d) =>
+      d.id !== complaint.department_id &&
+      (!complaint.department_code ||
+        d.code.toUpperCase() !== complaint.department_code.toUpperCase())
+  );
   const selectedTargetDept = departments.find((d) => d.id === targetDeptId);
 
   const presets = [
@@ -98,7 +97,6 @@ NOTIFY pgrst, 'reload schema';`;
   const handleForwardSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    setRlsSqlNeeded(false);
 
     if (!targetDeptId) {
       setError(t('forward_modal.err_select_dept'));
@@ -122,7 +120,9 @@ NOTIFY pgrst, 'reload schema';`;
         throw new Error('Selected target department does not have a valid database UUID yet.');
       }
 
-      const targetDept = departments.find((d) => d.id === targetDeptId || d.id === resolvedTargetId);
+      const targetDept = departments.find(
+        (d) => d.id === targetDeptId || d.id === resolvedTargetId
+      );
       const fromDeptId = complaint.department_id;
       const fromDeptName = complaint.department_name || 'Previous Department';
       const now = new Date().toISOString();
@@ -153,17 +153,15 @@ NOTIFY pgrst, 'reload schema';`;
             forwarded_at: now,
             transfer_count: (complaint.transfer_count || 0) + 1,
             assigned_to: null,
+            updated_at: now,
           })
           .eq('id', complaint.id);
 
         if (updateError) {
-          if (updateError.message.toLowerCase().includes('row-level security policy')) {
-            setRlsSqlNeeded(true);
-            throw new Error(
-              'Supabase RLS policy blocked forwarding on "complaints". Click "Copy SQL Fix" below and run it in your Supabase SQL Editor, then click Confirm Transfer again.'
-            );
-          }
-          throw new Error(updateError.message || 'Failed to transfer complaint');
+          throw new Error(
+            updateError.message ||
+              'Unable to forward complaint. Please ensure you are authorized for this department.'
+          );
         }
 
         const { error: historyError } = await supabase.from('complaint_history').insert({
@@ -206,12 +204,10 @@ NOTIFY pgrst, 'reload schema';`;
         forwarded_at: now,
         transfer_count: (complaint.transfer_count || 0) + 1,
         assigned_to: null,
+        updated_at: now,
       });
       onClose();
     } catch (err: any) {
-      if (String(err?.message || '').toLowerCase().includes('row-level security policy')) {
-        setRlsSqlNeeded(true);
-      }
       setError(err.message || 'Department transfer failed');
     } finally {
       setLoading(false);
@@ -227,6 +223,7 @@ NOTIFY pgrst, 'reload schema';`;
             type="button"
             onClick={onClose}
             className="absolute top-4 right-4 p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
+            aria-label="Close forward modal"
           >
             <X className="w-5 h-5" />
           </button>
@@ -262,10 +259,13 @@ NOTIFY pgrst, 'reload schema';`;
                 {complaint.tracking_id}
               </span>
               <span className="text-[11px] font-semibold text-slate-500">
-                {t('forward_modal.current_dept')}: <strong className="text-slate-900">{complaint.department_code}</strong>
+                {t('forward_modal.current_dept')}:{' '}
+                <strong className="text-slate-900">{complaint.department_code}</strong>
               </span>
             </div>
-            <h4 className="font-bold text-slate-900 line-clamp-1">{complaint.subject}</h4>
+            <h4 className="font-bold text-slate-900 line-clamp-1">
+              {formatTicketSubject(complaint.subject)}
+            </h4>
             <p className="text-slate-600 text-[11px] line-clamp-2">{complaint.description}</p>
           </div>
 
@@ -346,38 +346,6 @@ NOTIFY pgrst, 'reload schema';`;
               {t('forward_modal.warning_desc')}
             </div>
           </div>
-
-          {error && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 space-y-2">
-              <div className="flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                <span>{error}</span>
-              </div>
-              {rlsSqlNeeded && (
-                <div className="pl-6 space-y-2">
-                  <p className="text-[11px] text-slate-700">
-                    Paste and run this in <strong>Supabase Dashboard → SQL Editor</strong>, then click{' '}
-                    <strong>Confirm Transfer</strong> again:
-                  </p>
-                  <pre className="p-2 bg-slate-900 text-emerald-300 rounded-md overflow-x-auto max-h-32 text-[10px] font-mono select-all whitespace-pre-wrap">
-                    {forwardRlsFixSql}
-                  </pre>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void navigator.clipboard.writeText(forwardRlsFixSql);
-                      setCopiedRlsSql(true);
-                      setTimeout(() => setCopiedRlsSql(false), 2500);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg text-[11px] transition-colors"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>{copiedRlsSql ? 'SQL Fix Copied!' : 'Copy SQL Fix for Supabase'}</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
 
           <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
             <button
