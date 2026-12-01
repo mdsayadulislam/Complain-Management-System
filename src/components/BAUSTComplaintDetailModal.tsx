@@ -366,20 +366,34 @@ export const BAUSTComplaintDetailModal: React.FC<BAUSTComplaintDetailModalProps>
         // RLS policy on public.complaints still strictly enforces department/admin isolation.
         const prevStatus = complaint.status;
         const nowIso = new Date().toISOString();
-        const nextResolvedAt =
-          targetStatus === 'resolved' || targetStatus === 'closed'
-            ? complaint.resolved_at || nowIso
-            : targetStatus === 'reopened'
-            ? null
-            : complaint.resolved_at || null;
-        const { error: updateErr } = await supabase
+        const updatePayload: Record<string, any> = {
+          status: targetStatus,
+          updated_at: nowIso,
+        };
+        if (targetStatus === 'resolved' || targetStatus === 'closed') {
+          updatePayload.resolved_at = complaint.resolved_at || nowIso;
+        } else if (targetStatus === 'reopened') {
+          updatePayload.resolved_at = null;
+        }
+
+        let { error: updateErr } = await supabase
           .from('complaints')
-          .update({
-            status: targetStatus,
-            resolved_at: nextResolvedAt,
-            updated_at: nowIso,
-          })
+          .update(updatePayload)
           .eq('id', complaint.id);
+
+        if (
+          updateErr &&
+          'resolved_at' in updatePayload &&
+          (updateErr.code === 'PGRST204' ||
+            updateErr.message.toLowerCase().includes('resolved_at'))
+        ) {
+          const { resolved_at: _omit, ...fallbackPayload } = updatePayload;
+          const retryRes = await supabase
+            .from('complaints')
+            .update(fallbackPayload)
+            .eq('id', complaint.id);
+          updateErr = retryRes.error;
+        }
 
         if (updateErr) {
           throw new Error(updateErr.message);
@@ -477,10 +491,21 @@ export const BAUSTComplaintDetailModal: React.FC<BAUSTComplaintDetailModalProps>
     setActionError(null);
     try {
       const prevStatus = complaint.status;
-      const { error } = await supabase
+      let { error } = await supabase
         .from('complaints')
         .update({ status: 'reopened', resolved_at: null })
         .eq('id', complaint.id);
+
+      if (
+        error &&
+        (error.code === 'PGRST204' || error.message.toLowerCase().includes('resolved_at'))
+      ) {
+        const retryRes = await supabase
+          .from('complaints')
+          .update({ status: 'reopened' })
+          .eq('id', complaint.id);
+        error = retryRes.error;
+      }
 
       if (error) throw error;
 

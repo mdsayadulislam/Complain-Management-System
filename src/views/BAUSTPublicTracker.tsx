@@ -341,10 +341,21 @@ export const BAUSTPublicTracker: React.FC<BAUSTPublicTrackerProps> = ({ currentU
     setErrorMsg(null);
     try {
       const prevStatus = complaint.status;
-      const { error } = await supabase
+      let { error } = await supabase
         .from('complaints')
         .update({ status: 'reopened', resolved_at: null })
         .eq('id', complaint.id);
+
+      if (
+        error &&
+        (error.code === 'PGRST204' || error.message.toLowerCase().includes('resolved_at'))
+      ) {
+        const retryRes = await supabase
+          .from('complaints')
+          .update({ status: 'reopened' })
+          .eq('id', complaint.id);
+        error = retryRes.error;
+      }
 
       if (error) throw error;
 

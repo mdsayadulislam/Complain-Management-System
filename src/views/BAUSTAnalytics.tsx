@@ -54,17 +54,27 @@ export const BAUSTAnalyticsView: React.FC<BAUSTAnalyticsViewProps> = ({
           deptList = (deptData as BAUSTDepartment[]) || [];
         }
 
-        let cmpQuery = supabase
-          .from('complaints')
-          .select(
-            'id, tracking_id, user_id, department_id, category, subject, description, priority, is_sos, status, deadline, resolved_at, is_anonymous, created_at, updated_at'
-          );
+        const baseFields =
+          'id, tracking_id, user_id, department_id, category, subject, description, priority, is_sos, status, deadline, is_anonymous, created_at, updated_at';
 
-        if (currentUser && currentUser.role !== 'super_admin' && currentUser.role !== 'student' && currentUser.department_id) {
-          cmpQuery = cmpQuery.eq('department_id', currentUser.department_id);
+        const buildQuery = (fields: string) => {
+          let q = supabase.from('complaints').select(fields);
+          if (
+            currentUser &&
+            currentUser.role !== 'super_admin' &&
+            currentUser.role !== 'student' &&
+            currentUser.department_id
+          ) {
+            q = q.eq('department_id', currentUser.department_id);
+          }
+          return q;
+        };
+
+        let { data: cmpData, error: cmpErr } = await buildQuery(`${baseFields}, resolved_at`);
+        if (cmpErr && cmpErr.message?.toLowerCase().includes('resolved_at')) {
+          const fallbackRes = await buildQuery(baseFields);
+          cmpData = fallbackRes.data;
         }
-
-        const { data: cmpData } = await cmpQuery;
 
         const deptMap = new Map(deptList.map((d) => [d.id, d]));
         complaintRows = ((cmpData as any[]) || []).map((c) => {
