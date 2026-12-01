@@ -757,7 +757,7 @@ export const BAUSTPublicTracker: React.FC<BAUSTPublicTrackerProps> = ({ currentU
                 </div>
                 {!currentUser && (
                   <Link
-                    to="/login"
+                    to="/auth"
                     className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-md shrink-0 self-start sm:self-auto"
                   >
                     Sign In

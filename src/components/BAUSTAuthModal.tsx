@@ -23,6 +23,7 @@ import {
   isSupabaseConfigured,
   ensureAuthenticatedProfile,
   resolveDepartmentUuid,
+  signInAnonymouslyWithProfile,
 } from '../lib/supabase.ts';
 import type { DemoAccount } from '../config/demoAccounts.ts';
 
@@ -179,35 +180,10 @@ export const BAUSTAuthModal: React.FC<BAUSTAuthModalProps> = ({
 
     setAnonLoading(true);
     try {
-      const { data, error: anonError } = await supabase.auth.signInAnonymously({
-        options: {
-          data: {
-            full_name: 'Anonymous Student',
-          },
-        },
-      });
-
-      if (anonError) {
-        const lower = anonError.message.toLowerCase();
-        if (lower.includes('anonymous sign-ins are disabled')) {
-          throw new Error(
-            'Anonymous sign-ins are currently disabled. Please sign in with your BAUST email or contact ICT support.'
-          );
-        }
-        throw new Error(anonError.message);
-      }
-
-      if (!data.user) {
-        throw new Error('Anonymous session succeeded, but no user record was returned.');
-      }
-
-      const { profile, error: profileError } = await ensureAuthenticatedProfile(data.user);
+      const { profile, error: anonError } = await signInAnonymouslyWithProfile();
       if (!profile) {
-        throw new Error(
-          profileError || 'Unable to initialize anonymous student profile.'
-        );
+        throw new Error(anonError || 'Anonymous sign-in failed.');
       }
-
       onAuthSuccess?.(profile);
       onClose?.();
     } catch (err: any) {

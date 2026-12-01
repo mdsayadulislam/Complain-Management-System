@@ -361,3 +361,63 @@ export async function fetchAuthenticatedProfile(userId: string): Promise<UserPro
     created_at: data.created_at,
   };
 }
+
+export function isAnonymousProfile(profile: Pick<UserProfile, 'student_or_emp_id' | 'email'> | null | undefined): boolean {
+  if (!profile) return false;
+  return (
+    profile.student_or_emp_id?.startsWith('ANON-') ||
+    profile.email?.endsWith('@anonymous.baust.edu.bd')
+  );
+}
+
+/**
+ * Starts a Supabase anonymous auth session and provisions/hydrates the corresponding profile row.
+ */
+export async function signInAnonymouslyWithProfile(): Promise<{
+  profile: UserProfile | null;
+  error: string | null;
+}> {
+  if (!isSupabaseConfigured) {
+    return {
+      profile: null,
+      error: 'Supabase Auth is not configured. Please verify environment configuration.',
+    };
+  }
+
+  const { data, error: anonError } = await supabase.auth.signInAnonymously({
+    options: {
+      data: {
+        full_name: 'Anonymous Student',
+      },
+    },
+  });
+
+  if (anonError) {
+    const lower = anonError.message.toLowerCase();
+    if (lower.includes('anonymous sign-ins are disabled')) {
+      return {
+        profile: null,
+        error:
+          'Anonymous sign-ins are currently disabled. Please sign in with your BAUST email or contact ICT support.',
+      };
+    }
+    return { profile: null, error: anonError.message };
+  }
+
+  if (!data.user) {
+    return {
+      profile: null,
+      error: 'Anonymous session succeeded, but no user record was returned.',
+    };
+  }
+
+  const { profile, error: profileError } = await ensureAuthenticatedProfile(data.user);
+  if (!profile) {
+    return {
+      profile: null,
+      error: profileError || 'Unable to initialize anonymous student profile.',
+    };
+  }
+
+  return { profile, error: null };
+}

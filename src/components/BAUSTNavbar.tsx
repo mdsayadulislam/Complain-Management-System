@@ -47,7 +47,8 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
   const userMenuRef = useRef<HTMLDivElement>(null);
 
   const currentLanguage = i18n.language || 'en';
-  const isLoginPage = location.pathname === '/login' || (!currentUser && location.pathname === '/');
+  const isLoginPage = location.pathname === '/auth' || location.pathname === '/login';
+  const shouldNavigateToAuth = isLoginPage || location.pathname === '/';
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -106,7 +107,7 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
           {/* Brand Logo with overflow-safe truncation */}
           <div className="flex items-center gap-2 min-w-0 flex-1 lg:flex-initial lg:max-w-[260px] xl:max-w-[340px]">
             <Link
-              to={currentUser ? '/' : '/login'}
+              to="/"
               className="text-left flex items-center gap-2 sm:gap-2.5 focus:outline-none group min-w-0 w-full"
               title={t('nav.brand_title')}
             >
@@ -438,8 +439,8 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    if (isLoginPage) {
-                      navigate('/login?mode=login');
+                    if (shouldNavigateToAuth) {
+                      navigate('/auth?mode=login');
                     } else {
                       onOpenAuthModal('login');
                     }
@@ -453,8 +454,8 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    if (isLoginPage) {
-                      navigate('/login?mode=register');
+                    if (shouldNavigateToAuth) {
+                      navigate('/auth?mode=register');
                     } else {
                       onOpenAuthModal('register');
                     }
@@ -657,8 +658,8 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
                     type="button"
                     onClick={() => {
                       closeMobileMenu();
-                      if (isLoginPage) {
-                        navigate('/login?mode=login');
+                      if (shouldNavigateToAuth) {
+                        navigate('/auth?mode=login');
                       } else {
                         onOpenAuthModal('login');
                       }
@@ -672,8 +673,8 @@ export const BAUSTNavbar: React.FC<BAUSTNavbarProps> = ({
                     type="button"
                     onClick={() => {
                       closeMobileMenu();
-                      if (isLoginPage) {
-                        navigate('/login?mode=register');
+                      if (shouldNavigateToAuth) {
+                        navigate('/auth?mode=register');
                       } else {
                         onOpenAuthModal('register');
                       }

@@ -22,6 +22,7 @@ import {
   isSupabaseConfigured,
   isValidUuid,
   resolveDepartmentUuid,
+  isAnonymousProfile,
 } from '../lib/supabase.ts';
 import { FileUploadZone } from './FileUploadZone.tsx';
 
@@ -83,7 +84,7 @@ export const BAUSTSubmitModal: React.FC<BAUSTSubmitModalProps> = ({
       setSubject('');
       setDescription('');
       setPriority('medium');
-      setIsAnonymous(false);
+      setIsAnonymous(isAnonymousProfile(currentUser));
       setIsSos(false);
       setFiles([]);
     }

@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ShieldCheck, Search, Globe } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { BAUSTDepartment, UserProfile } from '../types/index.ts';
+import { isAnonymousProfile } from '../lib/supabase.ts';
 import { BAUSTAuthModal } from '../components/BAUSTAuthModal.tsx';
 import { BAUSTComplaintStatsChart } from '../components/BAUSTComplaintStatsChart.tsx';
 
@@ -15,7 +16,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ departments, onAuthSuccess
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const initialMode = searchParams.get('mode') === 'register' ? 'register' : 'login';
+  const modeParam = searchParams.get('mode') || searchParams.get('tab');
+  const initialMode = modeParam === 'register' ? 'register' : 'login';
   const currentLanguage = i18n.language || 'en';
 
   const toggleLanguage = () => {
@@ -56,7 +58,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ departments, onAuthSuccess
           departments={departments}
           onAuthSuccess={(profile) => {
             onAuthSuccess?.(profile);
-            navigate('/', { replace: true });
+            navigate(isAnonymousProfile(profile) ? '/student' : '/', { replace: true });
           }}
         />
 

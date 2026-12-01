@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
   BAUSTDepartment,
   UserProfile,
@@ -11,6 +11,7 @@ import {
   isSupabaseConfigured,
   ensureAuthenticatedProfile,
   isValidUuid,
+  isAnonymousProfile,
 } from './lib/supabase.ts';
 import { BAUST_OFFICIAL_DEPARTMENTS } from './lib/departments.ts';
 import { BAUSTNavbar } from './components/BAUSTNavbar.tsx';
@@ -20,6 +21,7 @@ import { BAUSTComplaintDetailModal } from './components/BAUSTComplaintDetailModa
 import { BAUSTAuthModal } from './components/BAUSTAuthModal.tsx';
 import { BAUSTProfileModal } from './components/BAUSTProfileModal.tsx';
 import { ProtectedRoute } from './components/ProtectedRoute.tsx';
+import { LandingPage } from './pages/LandingPage.tsx';
 import { LoginPage } from './pages/LoginPage.tsx';
 import { BAUSTStudentPortal } from './views/BAUSTStudentPortal.tsx';
 import { BAUSTDepartmentTriage } from './views/BAUSTDepartmentTriage.tsx';
@@ -102,7 +104,9 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({
   );
 };
 
-export default function App() {
+function AppShell() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [departments, setDepartments] = useState<BAUSTDepartment[]>(BAUST_OFFICIAL_DEPARTMENTS);
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const currentUserRef = useRef<UserProfile | null>(null);
@@ -554,8 +558,27 @@ export default function App() {
     void loadNotifications();
   };
 
+  const isLandingView = !loading && !currentUser && location.pathname === '/';
+
+  const handleAuthComplete = (profile: UserProfile, openAnonSubmit = false) => {
+    handleAuthSuccess(profile);
+    if (openAnonSubmit || isAnonymousProfile(profile)) {
+      setSubmitModalOpen(true);
+      navigate('/student', { replace: true });
+    }
+  };
+
+  const authElement =
+    !loading && currentUser ? (
+      <Navigate to="/" replace />
+    ) : (
+      <LoginPage
+        departments={departments}
+        onAuthSuccess={(profile) => handleAuthComplete(profile)}
+      />
+    );
+
   return (
-    <BrowserRouter>
       <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-slate-900 antialiased selection:bg-emerald-600 selection:text-white">
         {/* Emergency SOS Banner */}
         <BAUSTSOSBanner
@@ -578,8 +601,14 @@ export default function App() {
           onSelectComplaintFromNotif={(id) => setSelectedComplaintId(id)}
         />
 
-        {/* Main Viewport with Strict Protected Routes & Proper Top Spacing */}
-        <main className="flex-1 pt-6 pb-8 sm:pt-8 sm:pb-10 px-3 sm:px-6 lg:px-8">
+        {/* Main Viewport with Public Landing Page, Auth Route, and Protected Portal Routes */}
+        <main
+          className={
+            isLandingView
+              ? 'flex-1'
+              : 'flex-1 pt-6 pb-8 sm:pt-8 sm:pb-10 px-3 sm:px-6 lg:px-8'
+          }
+        >
           {authError && (
             <div className="max-w-xl mx-auto mb-5 p-4 bg-rose-50 border border-rose-300 rounded-xl text-xs text-rose-900 space-y-2.5 shadow-xs">
               <div>
@@ -606,18 +635,29 @@ export default function App() {
           )}
           <Routes>
             <Route
-              path="/login"
+              path="/"
               element={
-                !loading && currentUser ? (
-                  <Navigate to="/" replace />
-                ) : (
-                  <LoginPage
+                loading ? (
+                  <ProtectedRoute user={null} loading={true} />
+                ) : currentUser ? (
+                  <HomeDashboard
+                    currentUser={currentUser}
                     departments={departments}
-                    onAuthSuccess={handleAuthSuccess}
+                    onSelectComplaint={(id) => setSelectedComplaintId(id)}
+                    onOpenSubmitModal={() => setSubmitModalOpen(true)}
+                    refreshTrigger={refreshTrigger}
+                    onCategoriesChanged={() => setCategoryRefreshKey((k) => k + 1)}
+                  />
+                ) : (
+                  <LandingPage
+                    onAnonymousSuccess={(profile) => handleAuthComplete(profile, true)}
                   />
                 )
               }
             />
+
+            <Route path="/auth" element={authElement} />
+            <Route path="/login" element={authElement} />
 
             <Route
               path="/track"
@@ -625,24 +665,6 @@ export default function App() {
             />
 
             <Route element={<ProtectedRoute user={currentUser} loading={loading} />}>
-              <Route
-                path="/"
-                element={
-                  currentUser ? (
-                    <HomeDashboard
-                      currentUser={currentUser}
-                      departments={departments}
-                      onSelectComplaint={(id) => setSelectedComplaintId(id)}
-                      onOpenSubmitModal={() => setSubmitModalOpen(true)}
-                      refreshTrigger={refreshTrigger}
-                      onCategoriesChanged={() => setCategoryRefreshKey((k) => k + 1)}
-                    />
-                  ) : (
-                    <Navigate to="/login" replace />
-                  )
-                }
-              />
-
               <Route
                 path="/student"
                 element={
@@ -654,7 +676,7 @@ export default function App() {
                       refreshTrigger={refreshTrigger}
                     />
                   ) : (
-                    <Navigate to="/login" replace />
+                    <Navigate to="/auth" replace />
                   )
                 }
               />
@@ -718,7 +740,7 @@ export default function App() {
           onClose={() => setAuthModalOpen(false)}
           departments={departments}
           initialMode={authModalMode}
-          onAuthSuccess={handleAuthSuccess}
+          onAuthSuccess={(profile) => handleAuthComplete(profile)}
         />
 
         {/* Submission Modal */}
@@ -777,6 +799,13 @@ export default function App() {
           </div>
         </footer>
       </div>
+  );
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <AppShell />
     </BrowserRouter>
   );
 }
