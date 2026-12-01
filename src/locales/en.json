@@ -143,5 +143,33 @@
     "closed": "Closed",
     "rejected": "Rejected",
     "language": "Language"
+  },
+  "landing": {
+    "hero_title": "Complaint Management System",
+    "hero_tagline": "Student Grievance Registration, Tracking & Resolution Platform",
+    "hero_description": "A unified digital platform for BAUST students and faculty to submit grievances, track real-time resolution progress, and report critical issues safely with full identity protection.",
+    "check_routing": "Direct Department Routing",
+    "check_anonymous": "Anonymous Whistleblower Protection",
+    "check_realtime": "Real-Time Status & Emergency SOS",
+    "btn_sign_in": "Sign In",
+    "btn_sign_up": "Sign Up / Create Account",
+    "btn_anonymous": "Continue as Anonymous",
+    "btn_anonymous_loading": "Starting Anonymous Session...",
+    "track_prompt": "Already filed a grievance? Track status by Tracking ID",
+    "section_badge": "Institutional Governance Framework",
+    "section_title": "Structured Accountability Across Every Department",
+    "section_desc": "Built for Bangladesh Army University of Science and Technology to ensure timely, fair, and verifiable resolution of campus grievances.",
+    "card_routing_title": "Department-Specific Routing",
+    "card_routing_subtitle": "Isolated Jurisdiction & Forwarding",
+    "card_routing_desc": "Grievances are automatically routed exclusively to the designated BAUST academic department, Proctor office, Hall Provost, or administrative wing with full transfer audit history.",
+    "card_routing_badge": "14 Official Wings",
+    "card_sla_title": "5-Step Lifecycle & SLA Tracking",
+    "card_sla_subtitle": "Transparent Resolution Pipeline",
+    "card_sla_desc": "Every submission receives a unique tracking ID advancing through Submitted, Under Review, Assigned, In Progress, and Resolved stages with live SLA deadlines and two-way updates.",
+    "card_sla_badge": "Real-Time SLA",
+    "card_anon_title": "100% Protected Anonymous & SOS Reporting",
+    "card_anon_subtitle": "Whistleblower & Emergency Safeguard",
+    "card_anon_desc": "Submit sensitive academic, ragging, or campus safety grievances anonymously or trigger priority SOS alerts. Identity remains masked unless authorized under Proctorial review.",
+    "card_anon_badge": "Zero-Exposure Mode"
   }
 }

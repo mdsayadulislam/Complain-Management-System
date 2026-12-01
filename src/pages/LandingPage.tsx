@@ -14,6 +14,7 @@ import {
   AlertCircle,
   Loader2,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { UserProfile } from '../types/index.ts';
 import { signInAnonymouslyWithProfile } from '../lib/supabase.ts';
 
@@ -24,37 +25,35 @@ interface LandingPageProps {
 const FEATURE_CARDS = [
   {
     id: 'routing',
-    title: 'Department-Specific Routing',
-    subtitle: 'Isolated Jurisdiction & Forwarding',
-    description:
-      'Grievances are automatically routed exclusively to the designated BAUST academic department, Proctor office, Hall Provost, or administrative wing with full transfer audit history.',
+    titleKey: 'landing.card_routing_title',
+    subtitleKey: 'landing.card_routing_subtitle',
+    descriptionKey: 'landing.card_routing_desc',
+    badgeKey: 'landing.card_routing_badge',
     icon: Building2,
     accent: 'emerald',
-    badge: '14 Official Wings',
   },
   {
     id: 'sla',
-    title: '5-Step Lifecycle & SLA Tracking',
-    subtitle: 'Transparent Resolution Pipeline',
-    description:
-      'Every submission receives a unique tracking ID advancing through Submitted, Under Review, Assigned, In Progress, and Resolved stages with live SLA deadlines and two-way updates.',
+    titleKey: 'landing.card_sla_title',
+    subtitleKey: 'landing.card_sla_subtitle',
+    descriptionKey: 'landing.card_sla_desc',
+    badgeKey: 'landing.card_sla_badge',
     icon: Clock,
     accent: 'sky',
-    badge: 'Real-Time SLA',
   },
   {
     id: 'anonymous',
-    title: '100% Protected Anonymous & SOS Reporting',
-    subtitle: 'Whistleblower & Emergency Safeguard',
-    description:
-      'Submit sensitive academic, ragging, or campus safety grievances anonymously or trigger priority SOS alerts. Identity remains masked unless authorized under Proctorial review.',
+    titleKey: 'landing.card_anon_title',
+    subtitleKey: 'landing.card_anon_subtitle',
+    descriptionKey: 'landing.card_anon_desc',
+    badgeKey: 'landing.card_anon_badge',
     icon: ShieldAlert,
     accent: 'amber',
-    badge: 'Zero-Exposure Mode',
   },
 ] as const;
 
 export const LandingPage: React.FC<LandingPageProps> = ({ onAnonymousSuccess }) => {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const [anonLoading, setAnonLoading] = useState(false);
   const [anonError, setAnonError] = useState<string | null>(null);
@@ -93,51 +92,34 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAnonymousSuccess }) 
         </div>
 
         {/* Hero Foreground Content */}
-        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20 lg:py-24">
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 lg:py-28">
           <div className="max-w-3xl space-y-6">
-            {/* University Emblem & Institutional Badge */}
-            <div className="inline-flex items-center gap-3 px-3.5 py-2 rounded-2xl bg-slate-900/70 backdrop-blur-md border border-emerald-500/30 shadow-lg">
-              <img
-                src="/baust-logo.png"
-                alt="BAUST Logo"
-                className="h-11 sm:h-12 w-auto object-contain rounded-lg bg-white/95 p-0.5 shadow-sm shrink-0"
-              />
-              <div className="leading-tight">
-                <span className="block text-[11px] font-bold uppercase tracking-[0.16em] text-emerald-300">
-                  Bangladesh Army University of Science and Technology
-                </span>
-                <span className="block text-[11px] text-slate-300 font-medium">
-                  Saidpur Cantonment · Office of the Proctor &amp; Student Affairs
-                </span>
-              </div>
-            </div>
-
-            {/* Main Institutional Title & Bengali Subtitle */}
+            {/* Main Title, English Tagline & Description */}
             <div className="space-y-3">
               <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white leading-[1.12] drop-shadow-xs">
-                Complaint Management System
+                {t('landing.hero_title')}
               </h1>
-              <p className="text-lg sm:text-xl font-semibold text-emerald-300 tracking-wide">
-                কমপ্লেইন ম্যানেজমেন্ট সিস্টেম
+              <p className="text-base sm:text-xl font-semibold text-emerald-300 tracking-wide">
+                {t('landing.hero_tagline')}
               </p>
               <p className="text-sm sm:text-base text-slate-200/95 leading-relaxed max-w-2xl">
-                Official transparent grievance resolution portal for students, faculty, and administration with isolated department routing, real-time SLA tracking, and protected anonymous reporting.
+                {t('landing.hero_description')}
               </p>
             </div>
 
             {/* Trust Indicators */}
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-300">
-              <span className="inline-flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2.5 text-xs sm:text-sm text-slate-200 font-medium">
+              <span className="inline-flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>Verified Student &amp; Faculty Access</span>
+                <span>{t('landing.check_routing')}</span>
               </span>
-              <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>Encrypted Whistleblower Identity</span>
+                <span>{t('landing.check_anonymous')}</span>
               </span>
-              <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>Audit-Logged Resolution</span>
+                <span>{t('landing.check_realtime')}</span>
               </span>
             </div>
 
@@ -151,7 +133,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAnonymousSuccess }) 
                 className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold shadow-lg shadow-emerald-950/40 transition-all focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:ring-offset-2 focus:ring-offset-slate-950 disabled:opacity-50"
               >
                 <LogIn className="w-4 h-4 shrink-0" />
-                <span>Sign In</span>
+                <span>{t('landing.btn_sign_in')}</span>
                 <ArrowRight className="w-4 h-4 shrink-0" />
               </button>
 
@@ -163,7 +145,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAnonymousSuccess }) 
                 className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-white/10 hover:bg-white/20 backdrop-blur-md text-white text-sm font-bold border border-white/30 shadow-md transition-all focus:outline-none focus:ring-2 focus:ring-white/60 disabled:opacity-50"
               >
                 <UserPlus className="w-4 h-4 text-emerald-300 shrink-0" />
-                <span>Sign Up / Create Account</span>
+                <span>{t('landing.btn_sign_up')}</span>
               </button>
 
               {/* 3. Continue as Anonymous (Distinct Amber / Slate Whistleblower) */}
@@ -179,7 +161,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAnonymousSuccess }) 
                   <UserX className="w-4 h-4 text-amber-400 shrink-0" />
                 )}
                 <span>
-                  {anonLoading ? 'Starting Anonymous Session...' : 'Continue as Anonymous'}
+                  {anonLoading ? t('landing.btn_anonymous_loading') : t('landing.btn_anonymous')}
                 </span>
               </button>
             </div>
@@ -198,7 +180,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAnonymousSuccess }) 
                 className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-300 hover:text-emerald-200 underline underline-offset-4 transition-colors"
               >
                 <Search className="w-3.5 h-3.5 shrink-0" />
-                <span>Already filed a grievance? Track status by Tracking ID</span>
+                <span>{t('landing.track_prompt')}</span>
               </Link>
             </div>
           </div>
@@ -211,14 +193,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAnonymousSuccess }) 
           <div>
             <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-emerald-700 mb-1.5">
               <Shield className="w-3.5 h-3.5" />
-              <span>Institutional Governance Framework</span>
+              <span>{t('landing.section_badge')}</span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-              Structured Accountability Across Every Department
+              {t('landing.section_title')}
             </h2>
           </div>
           <p className="text-xs sm:text-sm text-slate-600 max-w-md">
-            Built for Bangladesh Army University of Science and Technology to ensure timely, fair, and verifiable resolution of campus grievances.
+            {t('landing.section_desc')}
           </p>
         </div>
 
@@ -260,18 +242,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAnonymousSuccess }) 
                   <span
                     className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border ${accentStyles.badge}`}
                   >
-                    {card.badge}
+                    {t(card.badgeKey)}
                   </span>
                 </div>
 
                 <h3 className="text-base font-bold text-slate-900 tracking-tight mb-1">
-                  {card.title}
+                  {t(card.titleKey)}
                 </h3>
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-3">
-                  {card.subtitle}
+                  {t(card.subtitleKey)}
                 </p>
                 <p className="text-xs sm:text-sm text-slate-600 leading-relaxed flex-1">
-                  {card.description}
+                  {t(card.descriptionKey)}
                 </p>
               </div>
             );
