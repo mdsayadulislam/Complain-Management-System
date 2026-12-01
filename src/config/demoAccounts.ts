@@ -45,20 +45,6 @@ export const DEMO_ACCOUNT_CATEGORIES: DemoCategory[] = [
           border: 'border-emerald-200',
         },
       },
-      {
-        id: 'student-2',
-        name: 'Md. Sayadul Islam',
-        designation: 'Undergraduate Student',
-        email: 'mdsayadulislamsayad2626@gmail.com',
-        password: DEMO_COMMON_PASSWORD,
-        roleBadge: 'Student',
-        category: 'students',
-        badgeStyle: {
-          bg: 'bg-emerald-50',
-          text: 'text-emerald-700',
-          border: 'border-emerald-200',
-        },
-      },
     ],
   },
   {
@@ -165,6 +151,20 @@ export const DEMO_ACCOUNT_CATEGORIES: DemoCategory[] = [
     shortTitle: 'Admin & Hall',
     description: 'Discipline, systems, exam controller & residential hall governance',
     accounts: [
+      {
+        id: 'admin-super',
+        name: 'Md. Sayadul Islam',
+        designation: 'VC Secretariat / Central Oversight',
+        email: 'mdsayadulislamsayad2626@gmail.com',
+        password: DEMO_COMMON_PASSWORD,
+        roleBadge: 'Super Admin',
+        category: 'administration',
+        badgeStyle: {
+          bg: 'bg-rose-50',
+          text: 'text-rose-800',
+          border: 'border-rose-300',
+        },
+      },
       {
         id: 'admin-proctor',
         name: 'Md. Zaber Hossain',
