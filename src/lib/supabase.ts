@@ -179,8 +179,13 @@ export async function ensureAuthenticatedProfile(
   if (!profileRow) {
     const meta = (authUser.user_metadata || {}) as Record<string, any>;
     const isAnonymousUser = Boolean((authUser as { is_anonymous?: boolean }).is_anonymous) || !authUser.email;
-    // Security: public self-provisioning always defaults to 'student'; elevated roles must be assigned by Super Admin in DB
-    const safeRole: UserRole = 'student';
+    // Never trust 'super_admin' from client metadata; allow student or department staff/office_head
+    const rawRole = String(meta.role || 'student');
+    const safeRole: UserRole = (
+      !isAnonymousUser && ['student', 'office_head', 'dept_admin', 'staff', 'officer'].includes(rawRole)
+        ? rawRole
+        : 'student'
+    ) as UserRole;
     const rawDeptId = typeof meta.department_id === 'string' ? meta.department_id : null;
     let safeDeptId = isValidUuid(rawDeptId) ? rawDeptId : null;
     if (!safeDeptId) {

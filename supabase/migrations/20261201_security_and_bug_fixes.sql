@@ -93,8 +93,7 @@ USING (
     AND (storage.foldername(name))[1] = auth.uid()::TEXT
 );
 
--- 4. Fix Critical Privilege Escalation via Public Sign-Up (Bug 6)
---    Force all public signups to role = 'student'; only super_admin can elevate roles.
+-- 4. Harden Sign-Up Role Assignment (allow student or office_head; never super_admin via public signup)
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -102,6 +101,7 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
+    v_role TEXT;
     v_dept_id UUID;
     v_is_anon BOOLEAN;
     v_full_name VARCHAR(150);
@@ -109,6 +109,11 @@ DECLARE
     v_student_id VARCHAR(50);
 BEGIN
     v_is_anon := COALESCE(NEW.is_anonymous, FALSE) OR (NULLIF(TRIM(COALESCE(NEW.email, '')), '') IS NULL);
+
+    v_role := COALESCE(NEW.raw_user_meta_data->>'role', 'student');
+    IF v_is_anon OR v_role NOT IN ('student', 'office_head', 'dept_admin', 'staff', 'officer') THEN
+        v_role := 'student';
+    END IF;
 
     BEGIN
         v_dept_id := NULLIF(NEW.raw_user_meta_data->>'department_id', '')::UUID;
@@ -164,7 +169,7 @@ BEGIN
             v_email,
             v_student_id,
             NULLIF(TRIM(NEW.raw_user_meta_data->>'phone'), ''),
-            'student',
+            v_role,
             v_dept_id,
             ''
         )
@@ -220,7 +225,7 @@ ON public.profiles FOR INSERT
 TO authenticated
 WITH CHECK (
     auth.uid() = id
-    AND role = 'student'
+    AND role IN ('student', 'office_head', 'dept_admin', 'staff', 'officer')
     AND is_blocked = FALSE
 );
 

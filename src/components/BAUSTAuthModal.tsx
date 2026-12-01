@@ -3,6 +3,7 @@ import {
   X,
   Lock,
   Mail,
+  Building2,
   AlertCircle,
   GraduationCap,
   ArrowRight,
@@ -14,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 import {
   BAUSTDepartment,
   UserProfile,
+  UserRole,
   formatDepartmentDisplayName,
 } from '../types/index.ts';
 import {
@@ -63,12 +65,17 @@ export const BAUSTAuthModal: React.FC<BAUSTAuthModalProps> = ({
   const [loginPassword, setLoginPassword] = useState('');
   const [autoFilledAccount, setAutoFilledAccount] = useState<string | null>(null);
 
-  // Register form state (strictly Student role for public sign-up)
+  // Register form state (Student or Faculty / Department Admin)
+  const [role, setRole] = useState<UserRole>('student');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [studentOrEmpId, setStudentOrEmpId] = useState('');
   const [studentIdBlurred, setStudentIdBlurred] = useState(false);
   const studentIdInputRef = useRef<HTMLInputElement>(null);
+  const [facultyDeptCode, setFacultyDeptCode] = useState(
+    departments.find((d) => d.code === 'CSE')?.code || departments[0]?.code || 'CSE'
+  );
+  const [facultyCustomId, setFacultyCustomId] = useState('');
   const [phone, setPhone] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [registerPassword, setRegisterPassword] = useState('');
@@ -240,6 +247,38 @@ export const BAUSTAuthModal: React.FC<BAUSTAuthModalProps> = ({
     }
   };
 
+  const handleFacultyDeptCodeChange = (code: string) => {
+    setFacultyDeptCode(code);
+    const matched = departments.find((d) => d.code === code);
+    if (matched) {
+      setDepartmentId(matched.id);
+    }
+  };
+
+  const handleDepartmentSelectChange = (deptId: string) => {
+    setDepartmentId(deptId);
+    const matched = departments.find((d) => d.id === deptId);
+    if (matched) {
+      setFacultyDeptCode(matched.code);
+    }
+  };
+
+  const handleSelectRole = (nextRole: UserRole) => {
+    setRole(nextRole);
+    setError(null);
+    if (nextRole !== 'student') {
+      const currentMatch = departments.find((d) => d.id === departmentId);
+      const targetDept =
+        currentMatch ||
+        departments.find((d) => d.code === facultyDeptCode) ||
+        departments[0];
+      if (targetDept) {
+        setFacultyDeptCode(targetDept.code);
+        setDepartmentId(targetDept.id);
+      }
+    }
+  };
+
   const trimmedStudentDigits = studentOrEmpId.replace(/\D/g, '');
   const isStudentIdInvalid =
     trimmedStudentDigits.length > 0 &&
@@ -254,17 +293,27 @@ export const BAUSTAuthModal: React.FC<BAUSTAuthModalProps> = ({
     setEmailNotConfirmedError(false);
     setInfoMessage(null);
 
-    if (!trimmedStudentDigits.startsWith('0802') || trimmedStudentDigits.length <= 4) {
-      setStudentIdBlurred(true);
-      setError(t('auth.err_student_id_format'));
-      studentIdInputRef.current?.focus();
-      return;
+    if (role === 'student') {
+      if (!trimmedStudentDigits.startsWith('0802') || trimmedStudentDigits.length <= 4) {
+        setStudentIdBlurred(true);
+        setError(t('auth.err_student_id_format'));
+        studentIdInputRef.current?.focus();
+        return;
+      }
     }
 
-    const effectiveId = `BAUST-${trimmedStudentDigits}`;
+    const trimmedCustomFacultyId = facultyCustomId.trim().replace(/^-+/, '').replace(/\s+/g, '').toUpperCase();
+    const effectiveId =
+      role === 'student'
+        ? `BAUST-${trimmedStudentDigits}`
+        : trimmedCustomFacultyId && facultyDeptCode
+        ? `FAC-${facultyDeptCode.toUpperCase()}-${trimmedCustomFacultyId}`
+        : '';
 
     if (!fullName.trim() || !email.trim() || !effectiveId || !registerPassword) {
-      setError(t('auth.err_required_fields'));
+      setError(
+        role === 'student' ? t('auth.err_required_fields') : t('auth.err_faculty_fields')
+      );
       return;
     }
 
@@ -278,8 +327,13 @@ export const BAUSTAuthModal: React.FC<BAUSTAuthModalProps> = ({
       return;
     }
 
-    if (!departmentId) {
+    if (role === 'student' && !departmentId) {
       setError(t('auth.err_select_dept'));
+      return;
+    }
+
+    if (role !== 'student' && !departmentId && !facultyDeptCode) {
+      setError(t('auth.err_faculty_dept'));
       return;
     }
 
@@ -293,15 +347,17 @@ export const BAUSTAuthModal: React.FC<BAUSTAuthModalProps> = ({
       const cleanEmail = email.trim().toLowerCase();
       const cleanName = fullName.trim();
       const cleanId = effectiveId;
-      const selectedDept = departments.find((d) => d.id === departmentId);
-      const selectedDeptCode = selectedDept?.code || null;
+      const selectedDept =
+        departments.find((d) => d.id === departmentId) ||
+        (role !== 'student' ? departments.find((d) => d.code === facultyDeptCode) : undefined);
+      const selectedDeptCode =
+        selectedDept?.code || (role !== 'student' ? facultyDeptCode : '') || null;
 
       let resolvedDeptId = await resolveDepartmentUuid(
         departmentId || selectedDeptCode,
         departments
       );
 
-      // Public sign-up is strictly restricted to 'student' role
       const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
         email: cleanEmail,
         password: registerPassword,
@@ -311,7 +367,7 @@ export const BAUSTAuthModal: React.FC<BAUSTAuthModalProps> = ({
             full_name: cleanName,
             student_or_emp_id: cleanId,
             phone: phone.trim(),
-            role: 'student',
+            role,
             department_id: resolvedDeptId,
             department_code: selectedDeptCode,
           },
@@ -337,7 +393,7 @@ export const BAUSTAuthModal: React.FC<BAUSTAuthModalProps> = ({
             email: cleanEmail,
             student_or_emp_id: cleanId,
             phone: phone.trim() || null,
-            role: 'student',
+            role,
             department_id: resolvedDeptId,
             avatar_url: '',
           },
@@ -358,7 +414,7 @@ export const BAUSTAuthModal: React.FC<BAUSTAuthModalProps> = ({
               email: cleanEmail,
               student_or_emp_id: collisionSafeId,
               phone: phone.trim() || null,
-              role: 'student',
+              role,
               department_id: resolvedDeptId,
               avatar_url: '',
             },
@@ -617,12 +673,48 @@ export const BAUSTAuthModal: React.FC<BAUSTAuthModalProps> = ({
           </form>
         ) : (
           <form onSubmit={(e) => void handleRegisterSubmit(e)} className="space-y-4">
-            {/* Student-only public signup notice */}
-            <div className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/70 flex items-start gap-2.5 text-xs text-emerald-950">
-              <GraduationCap className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-              <p className="text-[11px] leading-relaxed">
-                {t('auth.student_only_notice')}
-              </p>
+            {/* Role Selection */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                {t('auth.role_label')}
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => handleSelectRole('student')}
+                  className={`p-2.5 rounded-xl border text-left flex items-center gap-2.5 transition-all ${
+                    role === 'student'
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-bold'
+                      : 'border-slate-200 hover:bg-slate-50 text-slate-600'
+                  }`}
+                >
+                  <GraduationCap className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <div>
+                    <span className="block font-bold">{t('auth.role_student')}</span>
+                    <span className="text-[10px] text-slate-500 font-normal">
+                      {t('auth.role_student_desc')}
+                    </span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleSelectRole('office_head')}
+                  className={`p-2.5 rounded-xl border text-left flex items-center gap-2.5 transition-all ${
+                    role !== 'student'
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-bold'
+                      : 'border-slate-200 hover:bg-slate-50 text-slate-600'
+                  }`}
+                >
+                  <Building2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <div>
+                    <span className="block font-bold">{t('auth.role_faculty')}</span>
+                    <span className="text-[10px] text-slate-500 font-normal">
+                      {t('auth.role_faculty_desc')}
+                    </span>
+                  </div>
+                </button>
+              </div>
             </div>
 
             <div>
@@ -639,64 +731,123 @@ export const BAUSTAuthModal: React.FC<BAUSTAuthModalProps> = ({
               />
             </div>
 
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  {t('auth.student_id_label')}
-                </label>
-                <div className="flex items-stretch gap-1.5 font-mono text-xs">
-                  <span className="px-2.5 sm:px-3 py-2 bg-slate-100 border border-slate-300 rounded-lg font-bold text-slate-700 flex items-center select-none shrink-0">
-                    BAUST
-                  </span>
-                  <span className="flex items-center text-slate-400 font-bold select-none">-</span>
+            {role === 'student' ? (
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                    {t('auth.student_id_label')}
+                  </label>
+                  <div className="flex items-stretch gap-1.5 font-mono text-xs">
+                    <span className="px-2.5 sm:px-3 py-2 bg-slate-100 border border-slate-300 rounded-lg font-bold text-slate-700 flex items-center select-none shrink-0">
+                      BAUST
+                    </span>
+                    <span className="flex items-center text-slate-400 font-bold select-none">-</span>
+                    <input
+                      ref={studentIdInputRef}
+                      type="text"
+                      inputMode="numeric"
+                      required
+                      maxLength={16}
+                      value={studentOrEmpId}
+                      onChange={(e) => {
+                        const digitsOnly = e.target.value.replace(/\D/g, '');
+                        setStudentOrEmpId(digitsOnly);
+                        if (
+                          digitsOnly.length === 0 ||
+                          '0802'.startsWith(digitsOnly) ||
+                          digitsOnly.startsWith('0802')
+                        ) {
+                          setStudentIdBlurred(false);
+                        }
+                      }}
+                      onBlur={() => {
+                        if (studentOrEmpId.length > 0) {
+                          setStudentIdBlurred(true);
+                        }
+                      }}
+                      placeholder="0802420405101103"
+                      aria-label="Student ID"
+                      aria-invalid={isStudentIdInvalid}
+                      className={`flex-1 min-w-0 px-3 py-2 text-xs border rounded-lg outline-none font-mono transition-colors ${
+                        isStudentIdInvalid
+                          ? 'border-rose-500 text-rose-600 bg-rose-50/40 focus:ring-2 focus:ring-rose-500 focus:border-rose-500'
+                          : 'border-slate-300 text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500'
+                      }`}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                    {t('auth.contact_label')}
+                  </label>
                   <input
-                    ref={studentIdInputRef}
-                    type="text"
-                    inputMode="numeric"
-                    required
-                    maxLength={16}
-                    value={studentOrEmpId}
-                    onChange={(e) => {
-                      const digitsOnly = e.target.value.replace(/\D/g, '');
-                      setStudentOrEmpId(digitsOnly);
-                      if (
-                        digitsOnly.length === 0 ||
-                        '0802'.startsWith(digitsOnly) ||
-                        digitsOnly.startsWith('0802')
-                      ) {
-                        setStudentIdBlurred(false);
-                      }
-                    }}
-                    onBlur={() => {
-                      if (studentOrEmpId.length > 0) {
-                        setStudentIdBlurred(true);
-                      }
-                    }}
-                    placeholder="0802420405101103"
-                    aria-label="Student ID"
-                    aria-invalid={isStudentIdInvalid}
-                    className={`flex-1 min-w-0 px-3 py-2 text-xs border rounded-lg outline-none font-mono transition-colors ${
-                      isStudentIdInvalid
-                        ? 'border-rose-500 text-rose-600 bg-rose-50/40 focus:ring-2 focus:ring-rose-500 focus:border-rose-500'
-                        : 'border-slate-300 text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500'
-                    }`}
+                    type="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder={t('auth.contact_placeholder')}
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none font-mono"
                   />
                 </div>
               </div>
+            ) : (
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                    {t('auth.faculty_id_label')}
+                  </label>
+                  <div className="flex items-stretch gap-1.5 font-mono text-xs">
+                    <span className="px-2.5 sm:px-3 py-2 bg-slate-100 border border-slate-300 rounded-lg font-bold text-slate-700 flex items-center select-none shrink-0">
+                      FAC
+                    </span>
+                    <span className="flex items-center text-slate-400 font-bold select-none">-</span>
+                    <select
+                      value={facultyDeptCode}
+                      onChange={(e) => handleFacultyDeptCodeChange(e.target.value)}
+                      required
+                      aria-label="Faculty department code"
+                      className="px-2 sm:px-2.5 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 font-bold focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none shrink-0 max-w-[140px] sm:max-w-[180px]"
+                    >
+                      {departments.map((d) => (
+                        <option key={d.id} value={d.code}>
+                          {d.code}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="flex items-center text-slate-400 font-bold select-none">-</span>
+                    <input
+                      type="text"
+                      required
+                      value={facultyCustomId}
+                      onChange={(e) => setFacultyCustomId(e.target.value)}
+                      placeholder="001"
+                      aria-label="Faculty number"
+                      className="flex-1 min-w-[70px] px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none uppercase font-mono"
+                    />
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-1 font-mono">
+                    {t('auth.faculty_id_full')}{' '}
+                    <strong className="text-emerald-700">
+                      FAC-{facultyDeptCode || 'DEPT'}-
+                      {facultyCustomId.trim().replace(/^-+/, '').replace(/\s+/g, '').toUpperCase() || '001'}
+                    </strong>
+                  </p>
+                </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  {t('auth.contact_label')}
-                </label>
-                <input
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder={t('auth.contact_placeholder')}
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none font-mono"
-                />
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                    {t('auth.contact_label')}
+                  </label>
+                  <input
+                    type="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder={t('auth.contact_placeholder')}
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none font-mono"
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
@@ -715,11 +866,13 @@ export const BAUSTAuthModal: React.FC<BAUSTAuthModalProps> = ({
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                {t('auth.department_label')}
+                {role === 'student'
+                  ? t('auth.department_label')
+                  : t('auth.faculty_department_label')}
               </label>
               <select
                 value={departmentId}
-                onChange={(e) => setDepartmentId(e.target.value)}
+                onChange={(e) => handleDepartmentSelectChange(e.target.value)}
                 required
                 className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none bg-white"
               >
